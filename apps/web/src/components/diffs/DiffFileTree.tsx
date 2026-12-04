@@ -40,6 +40,7 @@ interface DiffFileTreeProps {
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  readonly unsafeCSSExtra?: string;
 }
 
 export function DiffFileTree({
@@ -51,6 +52,7 @@ export function DiffFileTree({
   headerAccessory,
   footer,
   className,
+  unsafeCSSExtra,
 }: DiffFileTreeProps) {
   const gt = useGT();
   const { resolvedTheme } = useTheme();
@@ -98,7 +100,9 @@ export function DiffFileTree({
     paths: [],
     search: false,
     sort: ordering.sort,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: unsafeCSSExtra
+      ? `${PIERRE_TREE_UNSAFE_CSS}\n${unsafeCSSExtra}`
+      : PIERRE_TREE_UNSAFE_CSS,
   });
   const allDirectoriesExpanded = useSyncExternalStore(
     (listener) => subscribeOncePerTask(model, listener),

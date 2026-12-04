@@ -144,6 +144,11 @@ import {
   type TurnDiffSection,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import { useOpenLink } from "../browser/useOpenLink";
+import {
+  JZB_DIFF_OPTIONS,
+  JZB_DIFF_UNSAFE_CSS,
+  JZB_TREE_UNSAFE_CSS,
+} from "./diffs/jzb/jzbDiffTheme";
 
 type DiffThemeType = "light" | "dark";
 const AUTOMATIC_BASE_REF = "__automatic_base_ref__";
@@ -1843,10 +1848,11 @@ export default function DiffPanel({
                         />
                       );
                     }}
+                    unsafeCSSExtra={JZB_DIFF_UNSAFE_CSS}
                     {...(lazySource
                       ? {
-                          unsafeCSSExtra:
-                            "[data-additions-count], [data-deletions-count] { display: none; }",
+                          unsafeCSSExtra: `${JZB_DIFF_UNSAFE_CSS}
+[data-additions-count], [data-deletions-count] { display: none; }`,
                           renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
                             const stat = fileStats.get(resolveFileDiffPath(fileDiff));
                             return stat ? (
@@ -1879,7 +1885,7 @@ export default function DiffPanel({
                     }}
                     options={{
                       diffStyle: diffLayout === "split" ? "split" : "unified",
-                      lineDiffType: "none",
+                      ...JZB_DIFF_OPTIONS,
                       overflow: wordWrap ? "wrap" : "scroll",
                       theme: diffThemeName,
                       preferredHighlighter: PREFERRED_HIGHLIGHTER,
@@ -1903,6 +1909,7 @@ export default function DiffPanel({
                       selectedPath={selectedFilePath}
                       revealRequestId={selectedFileRevealRequestId}
                       onSelectFile={revealDiffFile}
+                      unsafeCSSExtra={JZB_TREE_UNSAFE_CSS}
                     />
                   </FileExplorerPane>
                 ) : null}
