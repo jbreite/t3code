@@ -826,6 +826,11 @@ function PullRequestCodeTab({
   );
   const fileTreeEntries = diffFileTreeEntries(files);
   const fileTreeLineStats = jzbFileTreeLineStats(files, new Map());
+  const fileTreeViewedPaths = new Set(
+    filesViewedEnabled
+      ? fileTreeEntries.flatMap((entry) => (isFileViewed(entry.path) ? [entry.path] : []))
+      : [],
+  );
   const threadsByPath = reviewThreadsByPath(detail.reviewThreads);
   // File membership does not guarantee a rendered hunk for the thread.
   const placedThreadIds = (() => {
@@ -1812,7 +1817,7 @@ function PullRequestCodeTab({
         ref={scrollerRef}
         tabIndex={-1}
         data-workspace-focus-default
-        className="min-h-0 flex-1 overflow-auto outline-none"
+        className="mt-3 min-h-0 flex-1 overflow-auto outline-none"
       >
         {body}
       </div>
@@ -2018,6 +2023,7 @@ function PullRequestCodeTab({
               )} #${{ number: detail.number }} files`}
               entries={fileTreeEntries}
               lineStats={fileTreeLineStats}
+              viewedPaths={fileTreeViewedPaths}
               onSelectFile={(path) => {
                 revealFile(path);
                 fileTree.afterSelect();

@@ -20,7 +20,12 @@ import {
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
 import { diffFileTreePositions } from "@t3tools/client-runtime/diff-file-order";
-import { JZB_COUNT_ADDED, JZB_COUNT_DELETED, JZB_TREE_UNSAFE_CSS } from "./jzb/jzbDiffTheme";
+import {
+  JZB_COUNT_ADDED,
+  JZB_COUNT_DELETED,
+  JZB_TEXT_DIM,
+  JZB_TREE_UNSAFE_CSS,
+} from "./jzb/jzbDiffTheme";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
@@ -37,6 +42,29 @@ interface DiffFileTreeProps {
     string,
     { readonly additions: number; readonly deletions: number }
   >;
+  /** Real paths marked viewed, shown as a check after the line counts. */
+  readonly viewedPaths?: ReadonlySet<string>;
+}
+
+function lineStatParts(stat: { readonly additions: number; readonly deletions: number }) {
+  return [
+    ...(stat.additions > 0
+      ? [
+          {
+            text: `+${stat.additions}`,
+            color: JZB_COUNT_ADDED,
+          },
+        ]
+      : []),
+    ...(stat.deletions > 0
+      ? [
+          {
+            text: `${stat.additions > 0 ? "\u00a0" : ""}−${stat.deletions}`,
+            color: JZB_COUNT_DELETED,
+          },
+        ]
+      : []),
+  ];
 }
 
 export function DiffFileTree({
@@ -48,6 +76,7 @@ export function DiffFileTree({
   footer,
   className,
   lineStats,
+  viewedPaths,
 }: DiffFileTreeProps) {
   const gt = useGT();
   const { resolvedTheme } = useTheme();
@@ -87,30 +116,18 @@ export function DiffFileTree({
   });
 
   const renderRowDecoration = useStableCallback(({ item }: FileTreeRowDecorationContext) => {
-    if (item.kind !== "file" || !lineStats) return null;
-    const stat = lineStats.get(presented.selectionPath(item.path));
-    if (!stat || stat.additions + stat.deletions === 0) return null;
+    if (item.kind !== "file") return null;
+    const path = presented.selectionPath(item.path);
+    const stat = lineStats?.get(path);
+    const viewed = viewedPaths?.has(path) === true;
     const parts = [
-      ...(stat.additions > 0
-        ? [
-            {
-              text: `+${stat.additions}`,
-              color: JZB_COUNT_ADDED,
-            },
-          ]
-        : []),
-      ...(stat.deletions > 0
-        ? [
-            {
-              text: `${stat.additions > 0 ? "\u00a0" : ""}−${stat.deletions}`,
-              color: JZB_COUNT_DELETED,
-            },
-          ]
-        : []),
+      ...(stat === undefined ? [] : lineStatParts(stat)),
+      ...(viewed ? [{ text: "\u2002✓", color: JZB_TEXT_DIM }] : []),
     ];
+    if (parts.length === 0) return null;
     return { text: parts.map((part) => part.text).join(""), parts };
   });
-
+  const searchPlaceholder = gt`Filter files…`;
   const { model } = useFileTree({
     density: "default",
     flattenEmptyDirectories: true,
@@ -119,11 +136,20 @@ export function DiffFileTree({
     onSelectionChange: handleSelectionChange,
     paths: [],
     search: true,
-    labels: { searchPlaceholder: gt`Filter files…` },
+    labels: { searchPlaceholder },
     renderRowDecoration,
     sort: ordering.sort,
     unsafeCSS: `${PIERRE_TREE_UNSAFE_CSS}\n${JZB_TREE_UNSAFE_CSS}`,
   });
+
+  // Pierre reads decorations only while it renders rows, and a label update is what re-renders
+  // them, so a changed viewed set repaints the tree this way.
+  const viewedKey = viewedPaths === undefined ? "" : [...viewedPaths].join("\u0000");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- repaints the imperative Pierre tree's row decorations when the viewed files change
+  useEffect(() => {
+    model.setLabels({ searchPlaceholder });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the viewed set is read by the decoration renderer, not here
+  }, [model, searchPlaceholder, viewedKey]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
   useEffect(() => {

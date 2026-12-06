@@ -1921,6 +1921,7 @@ export default function DiffPanel({
                         fileTree.afterSelect();
                       }}
                       lineStats={fileTreeLineStats}
+                      viewedPaths={reviewedPaths}
                     />
                   </FileExplorerPane>
                 ) : null}
