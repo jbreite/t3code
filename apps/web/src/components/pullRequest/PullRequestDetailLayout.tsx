@@ -53,7 +53,7 @@ export function PullRequestDetailHeaderBody({
 }) {
   const gt = useGT();
   return (
-    <div className="col-span-2 mt-1 min-w-0 px-4 pb-4">
+    <div className="min-w-0 px-4 pt-5 pb-3">
       {title}
       <div className="mt-2 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <PullRequestMetaLine className="min-w-0 whitespace-nowrap">
@@ -62,7 +62,7 @@ export function PullRequestDetailHeaderBody({
         </PullRequestMetaLine>
         {checkout}
       </div>
-      <div className="mt-4 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-1.5 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
           {base}
           <ArrowLeftIcon
