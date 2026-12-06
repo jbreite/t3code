@@ -6,6 +6,7 @@ import {
   withPullRequestDiffFold,
   type FileDiffFoldChoices,
 } from "@t3tools/client-runtime/pull-request-diff-fold";
+import { jzbFileTreeLineStats } from "../diffs/jzb/jzbFileTreeLineStats";
 import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
@@ -36,22 +37,15 @@ import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
-  Columns2Icon,
-  FlaskConicalOffIcon,
   FolderTreeIcon,
   InfoIcon,
   MessageSquareOffIcon,
-  PilcrowIcon,
-  Rows3Icon,
-  Settings2Icon,
-  TextWrapIcon,
   TriangleAlertIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
 } from "lucide-react";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as Schema from "effect/Schema";
 import {
   createContext,
   use,
@@ -68,7 +62,6 @@ import { mFallback, msg, T, useGT, useMessages, Var, plural, part, select } from
 import { m } from "~/i18n/messages";
 
 import { observeIntersection } from "~/lib/observeIntersection";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useClientSettings, updateClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { areAllDiffFilesCollapsed } from "~/lib/diffCollapse";
@@ -123,20 +116,20 @@ import { useHideTestFiles } from "../diffs/useHideTestFiles";
 import { diffFileTreeEntries } from "../diffs/diffFileTree.logic";
 import { StyledDiffCodeView } from "../diffs/StyledDiffCodeView";
 import { Button, InlineButton } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
+import { JzbCheckMark } from "../diffs/jzb/JzbFileHeaderActions";
+import { JzbDiffDisplayMenu } from "../diffs/jzb/JzbDiffDisplayMenu";
+import { JZB_CARD_EDGE, JZB_SURFACE } from "../diffs/jzb/jzbDiffTheme";
+import { useJzbFileTree } from "../diffs/jzb/useJzbFileTree";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/menu";
 import { toastManager } from "../ui/toast";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   getReviewPositionAnchor,
   InlineReviewThreads,
@@ -330,28 +323,26 @@ function FileViewedToggle({
   const viewed = viewedFiles.isViewed(path);
   const stale = viewedFiles.isStale(path);
   return (
-    <span className="flex items-center gap-3">
+    <span className="flex items-center gap-3 [--control-radius:9999px]">
       {stat}
-      <label
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        role="checkbox"
         data-viewed-toggle=""
-        className="flex h-8 w-18 shrink-0 cursor-pointer select-none items-center gap-1.5 text-2xs text-muted-foreground"
-        onClick={(event) => event.stopPropagation()}
+        aria-checked={viewed}
+        aria-label={
+          stale
+            ? gt({ context: "file changed since viewed" })`Changed`
+            : gt({ context: "file marked as viewed" })`Viewed`
+        }
+        onClick={(event) => {
+          event.stopPropagation();
+          viewedFiles.setFileViewed(fileKey, !viewed, event.shiftKey);
+        }}
       >
-        <Checkbox
-          aria-label={
-            stale
-              ? gt({ context: "file changed since viewed" })`Changed`
-              : gt({ context: "file marked as viewed" })`Viewed`
-          }
-          checked={viewed}
-          onCheckedChange={(next, details) =>
-            viewedFiles.setFileViewed(
-              fileKey,
-              next === true,
-              "shiftKey" in details.event && details.event.shiftKey === true,
-            )
-          }
-        />
+        <JzbCheckMark checked={viewed} />
         {stale ? (
           <SharedTooltipTrigger
             render={<span className="text-warning-foreground" />}
@@ -365,11 +356,11 @@ function FileViewedToggle({
             <T context="file changed since viewed">Changed</T>
           </SharedTooltipTrigger>
         ) : (
-          <span className="@max-xs:hidden">
+          <span aria-hidden className="@max-xs:hidden">
             <T context="file marked as viewed">Viewed</T>
           </span>
         )}
-      </label>
+      </Button>
     </span>
   );
 }
@@ -509,10 +500,8 @@ function PullRequestCodeTab({
   const wordWrap = wordWrapOverride ?? settings.wordWrap;
   const [ignoreWhitespaceOverride, setIgnoreWhitespaceOverride] = useState<boolean | null>(null);
   const ignoreWhitespace = ignoreWhitespaceOverride ?? settings.diffIgnoreWhitespace;
-  const [fileTreeOpen, setFileTreeOpen] = useLocalStorage(
+  const { attachBody: attachFileTreeBody, ...fileTree } = useJzbFileTree(
     PULL_REQUEST_FILE_TREE_STORAGE_KEY,
-    false,
-    Schema.Boolean,
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
   const [selectedLines, setSelectedLines] = useState<{
@@ -836,6 +825,12 @@ function PullRequestCodeTab({
     ),
   );
   const fileTreeEntries = diffFileTreeEntries(files);
+  const fileTreeLineStats = jzbFileTreeLineStats(files, new Map());
+  const fileTreeViewedPaths = new Set(
+    filesViewedEnabled
+      ? fileTreeEntries.flatMap((entry) => (isFileViewed(entry.path) ? [entry.path] : []))
+      : [],
+  );
   const threadsByPath = reviewThreadsByPath(detail.reviewThreads);
   // File membership does not guarantee a rendered hunk for the thread.
   const placedThreadIds = (() => {
@@ -1486,8 +1481,27 @@ function PullRequestCodeTab({
     setSelectedLines(null);
   };
   const toolbar = (
-    <div className="@container flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4 text-xs text-muted-foreground">
+    <div
+      className="@container mx-3 mt-3 flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 rounded-lg border px-1.5 text-xs text-muted-foreground [--control-radius:9999px]"
+      style={{ borderColor: JZB_CARD_EDGE, backgroundColor: JZB_SURFACE }}
+    >
       <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-clip">
+        {fileKeys.length > 0 ? (
+          <Button
+            type="button"
+            size="xs"
+            variant={fileTree.open ? "secondary" : "ghost"}
+            aria-label={fileTree.open ? gt`Hide file tree` : gt`Show file tree`}
+            aria-pressed={fileTree.open}
+            onClick={() => fileTree.setOpen(!fileTree.open)}
+          >
+            <FolderTreeIcon />
+            <span className="@max-[34rem]:hidden">
+              <T context="diff file tree toggle">Files</T>
+            </span>
+            <span className="text-muted-foreground tabular-nums">{fileKeys.length}</span>
+          </Button>
+        ) : null}
         {orderedCommits.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -1688,117 +1702,14 @@ function PullRequestCodeTab({
           ) : null}
         </PullRequestMetaLine>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <DropdownMenu>
-          <SharedTooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={<Button size="icon-sm" variant="ghost" />}
-                className="@lg:hidden"
-                aria-label={gt`Diff options`}
-              />
-            }
-            label={
-              <>
-                <T>Diff options</T>
-              </>
-            }
-          >
-            <Settings2Icon className="size-3.5" />
-          </SharedTooltipTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuCheckboxItem
-              checked={ignoreWhitespace}
-              onCheckedChange={(checked) => changeIgnoreWhitespace(checked)}
-            >
-              <T>Hide whitespace changes</T>
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={wordWrap}
-              onCheckedChange={(checked) => setWordWrapOverride(checked)}
-            >
-              <T>Wrap lines</T>
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={diffLayout}
-              onValueChange={(value) => {
-                if (value === "stacked" || value === "split") {
-                  updateClientSettings({ diffLayout: value });
-                }
-              }}
-            >
-              <DropdownMenuRadioItem value="stacked" closeOnClick>
-                <T context="diff layout">Stacked</T>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="split" closeOnClick>
-                <T context="diff layout">Split</T>
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <div className="hidden items-center gap-1 @lg:flex">
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={
-                  ignoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`
-                }
-                variant="ghost"
-                size="sm"
-                pressed={ignoreWhitespace}
-                onPressedChange={(pressed) => changeIgnoreWhitespace(Boolean(pressed))}
-              />
-            }
-            label={ignoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`}
-          >
-            <PilcrowIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-          <ToggleGroup
-            aria-label={gt`Diff layout`}
-            className="shrink-0"
-            variant="segmented"
-            value={[diffLayout]}
-            onValueChange={(value) => {
-              const next = value[0];
-              if (next === "stacked" || next === "split") {
-                updateClientSettings({ diffLayout: next });
-              }
-            }}
-          >
-            <Toggle aria-label={gt`Stacked diff view`} value="stacked">
-              <Rows3Icon className="size-3.5" />
-            </Toggle>
-            <Toggle aria-label={gt`Split diff view`} value="split">
-              <Columns2Icon className="size-3.5" />
-            </Toggle>
-          </ToggleGroup>
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={
-                  wordWrap ? gt`Disable diff line wrapping` : gt`Enable diff line wrapping`
-                }
-                variant="ghost"
-                size="sm"
-                pressed={wordWrap}
-                onPressedChange={(pressed) => {
-                  setWordWrapOverride(Boolean(pressed));
-                }}
-              />
-            }
-            label={wordWrap ? gt`Disable line wrapping` : gt`Enable line wrapping`}
-          >
-            <TextWrapIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        </div>
+      <div className="flex shrink-0 items-center gap-0.5">
         {fileKeys.length > 0 ? (
           <SharedTooltipTrigger
             render={
               <Button
                 type="button"
                 size="icon-sm"
-                variant="ghost"
+                variant="ghost-muted"
                 aria-label={allFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
                 onClick={toggleAllFiles}
               />
@@ -1812,38 +1723,19 @@ function PullRequestCodeTab({
             )}
           </SharedTooltipTrigger>
         ) : null}
-        {testFileCount > 0 ? (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={gt`Hide test files`}
-                variant="ghost"
-                size="sm"
-                pressed={hideTestFiles}
-                onPressedChange={(pressed) => setHideTestFiles(Boolean(pressed))}
-              />
-            }
-            label={hideTestFiles ? gt`Show test files` : gt`Hide test files`}
-          >
-            <FlaskConicalOffIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : null}
-        {fileKeys.length > 0 ? (
-          <SharedTooltipTrigger
-            render={
-              <Toggle
-                aria-label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
-                variant="ghost"
-                size="sm"
-                pressed={fileTreeOpen}
-                onPressedChange={(pressed) => setFileTreeOpen(Boolean(pressed))}
-              />
-            }
-            label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
-          >
-            <FolderTreeIcon className="size-3.5" />
-          </SharedTooltipTrigger>
-        ) : null}
+        <JzbDiffDisplayMenu
+          layout={diffLayout === "split" ? "split" : "stacked"}
+          onLayoutChange={(next) => updateClientSettings({ diffLayout: next })}
+          wordWrap={wordWrap}
+          onWordWrapChange={setWordWrapOverride}
+          ignoreWhitespace={ignoreWhitespace}
+          onIgnoreWhitespaceChange={changeIgnoreWhitespace}
+          testFileCount={testFileCount}
+          hideTestFiles={hideTestFiles}
+          onHideTestFilesChange={setHideTestFiles}
+          fileTreeSide={fileTree.side}
+          onFileTreeSideChange={fileTree.setSide}
+        />
       </div>
     </div>
   );
@@ -1917,7 +1809,7 @@ function PullRequestCodeTab({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- retries the reveal as diff pages and viewer items arrive
   }, [revealUrl, pendingLinkPath, canLoadNextSlice, items]);
   const withToolbar = (body: ReactNode) => (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 w-full flex-col">
       {toolbar}
       {/* Keyed so the diff replaces this node: a reused one keeps focus without its tabIndex. */}
       <div
@@ -1925,7 +1817,7 @@ function PullRequestCodeTab({
         ref={scrollerRef}
         tabIndex={-1}
         data-workspace-focus-default
-        className="min-h-0 flex-1 overflow-auto outline-none"
+        className="mt-3 min-h-0 flex-1 overflow-auto outline-none"
       >
         {body}
       </div>
@@ -2004,7 +1896,7 @@ function PullRequestCodeTab({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 w-full flex-col">
       {toolbar}
       {orphanFiles.size > 0 ? (
         <div className="shrink-0 border-b border-border/60">
@@ -2063,7 +1955,7 @@ function PullRequestCodeTab({
           </Collapsible>
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div ref={attachFileTreeBody} className="relative mt-3 flex min-h-0 flex-1 overflow-hidden">
         <div
           className="relative min-h-0 min-w-0 flex-1"
           onWheelCapture={codeViewReveal.cancel}
@@ -2090,7 +1982,7 @@ function PullRequestCodeTab({
           {/* The viewer must own its scroll element to position virtual rows within it. */}
           <FileViewedToggleContext value={fileViewedToggle}>
             <StyledDiffCodeView<ReviewAnnotationGroup>
-              className="@container h-full overflow-auto [scrollbar-gutter:stable]"
+              className="@container h-full overflow-auto"
               containerRef={(node) => {
                 // Pierre sets tabIndex -1 on this root and forwards no data attributes.
                 node?.setAttribute("data-workspace-focus-default", "");
@@ -2109,14 +2001,16 @@ function PullRequestCodeTab({
             />
           </FileViewedToggleContext>
         </div>
-        {fileTreeOpen ? (
+        {fileTree.open ? (
           <FileExplorerPane
             resizable
             storageKey="t3code:diff-file-tree-width"
-            defaultWidth={320}
             defaultWidthFraction={0.4}
-            minWidth={192}
+            minWidth={220}
+            side={fileTree.side}
+            defaultWidth={280}
             resizeLabel={gt`Resize PR Code files`}
+            className={fileTree.paneClassName}
           >
             <DiffFileTree
               ariaLabel={gt`${select(
@@ -2128,7 +2022,12 @@ function PullRequestCodeTab({
                 },
               )} #${{ number: detail.number }} files`}
               entries={fileTreeEntries}
-              onSelectFile={revealFile}
+              lineStats={fileTreeLineStats}
+              viewedPaths={fileTreeViewedPaths}
+              onSelectFile={(path) => {
+                revealFile(path);
+                fileTree.afterSelect();
+              }}
               footer={
                 nextCursor === null ? null : (
                   <div className="shrink-0 border-t border-border/60 p-2">

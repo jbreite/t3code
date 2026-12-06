@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 
+import { JZB_CARD_EDGE, JZB_SURFACE } from "./diffs/jzb/jzbDiffTheme";
 import { Skeleton } from "./ui/skeleton";
 
 export type DiffPanelMode = "inline" | "sheet" | "sidebar" | "embedded";
@@ -11,10 +12,10 @@ function getDiffPanelHeaderRowClassName(mode: DiffPanelMode) {
   const shouldUseDragRegion = isElectron && mode !== "sheet" && mode !== "embedded";
   return cn(
     "@container/diff-header flex items-center justify-between gap-2",
-    mode === "embedded" ? "px-2" : "px-4",
     shouldUseDragRegion
-      ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border wco:pr-(--workspace-native-controls-inset)"
-      : "flex h-10 min-h-10 shrink-0 items-center border-b border-border/60 bg-background in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent",
+      ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border px-4 wco:pr-(--workspace-native-controls-inset)"
+      : // A floating bar inset like the diff cards below it (12px), as in Linear's review toolbar.
+        "mx-3 flex h-10 min-h-10 shrink-0 items-center rounded-lg border px-1.5 [--control-radius:9999px]",
   );
 }
 
@@ -37,7 +38,11 @@ export function DiffPanelShell(props: {
       {shouldUseDragRegion ? (
         <div className={getDiffPanelHeaderRowClassName(props.mode)}>{props.header}</div>
       ) : (
-        <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
+        <div
+          className={getDiffPanelHeaderRowClassName(props.mode)}
+          style={{ borderColor: JZB_CARD_EDGE, backgroundColor: JZB_SURFACE }}
+          data-surface-subheader
+        >
           {props.header}
         </div>
       )}
@@ -46,31 +51,38 @@ export function DiffPanelShell(props: {
   );
 }
 
-export function DiffFileHeaderSkeleton({
+/** A collapsed diff card: what a file's card looks like before its diff arrives. */
+export function DiffFileCardSkeleton({
   titleWidth,
+  children,
 }: {
   titleWidth: "short" | "medium" | "long";
+  children?: ReactNode;
 }) {
   return (
-    <div className="flex h-8 items-center gap-2 px-2 pr-3">
-      <div className="flex size-5 shrink-0 items-center justify-center">
-        <Skeleton className="size-2.5" />
+    <div className="overflow-hidden rounded-lg border" style={{ borderColor: JZB_CARD_EDGE }}>
+      <div className="flex h-8 items-center gap-2.5 px-3" style={{ backgroundColor: JZB_SURFACE }}>
+        <Skeleton className="size-3 shrink-0" />
+        <Skeleton className="size-3.5 shrink-0" />
+        {titleWidth === "short" ? (
+          <Skeleton shape="pill" className="h-3 w-2/5 max-w-52" />
+        ) : titleWidth === "medium" ? (
+          <Skeleton shape="pill" className="h-3 w-1/2 max-w-64" />
+        ) : (
+          <Skeleton shape="pill" className="h-3 w-3/5 max-w-72" />
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Skeleton shape="pill" className="h-3 w-5" />
+          <Skeleton shape="pill" className="h-3 w-5" />
+          <span className="ms-2 size-4 shrink-0 rounded-sm border border-foreground/15" />
+          <Skeleton shape="pill" className="h-3 w-12" />
+        </div>
       </div>
-      <Skeleton className="size-5 shrink-0" />
-      <Skeleton
-        shape="pill"
-        className={
-          titleWidth === "short"
-            ? "h-3 w-2/5 max-w-52"
-            : titleWidth === "medium"
-              ? "h-3 w-1/2 max-w-64"
-              : "h-3 w-3/5 max-w-72"
-        }
-      />
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        <Skeleton shape="pill" className="h-3 w-5" />
-        <Skeleton shape="pill" className="h-3 w-5" />
-      </div>
+      {children === undefined ? null : (
+        <div className="space-y-2 border-t px-3 py-3" style={{ borderColor: JZB_CARD_EDGE }}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -92,24 +104,18 @@ function DiffCodeLineSkeleton({ width }: { width: "short" | "medium" | "long" })
 export function DiffPanelLoadingState(props: { label: string }) {
   return (
     <div
-      className="min-h-0 flex-1 overflow-hidden bg-background"
+      className="min-h-0 flex-1 space-y-3 overflow-hidden bg-background px-3"
       role="status"
       aria-live="polite"
       aria-label={props.label}
     >
-      <DiffFileHeaderSkeleton titleWidth="medium" />
-      <div className="flex h-6 items-center gap-2 px-2 pr-3">
-        <div className="h-px flex-1 bg-border/40" />
-        <Skeleton shape="pill" className="h-2.5 w-24" />
-        <div className="h-px flex-1 bg-border/40" />
-      </div>
-      <div className="space-y-2 px-3 py-2">
+      <DiffFileCardSkeleton titleWidth="medium">
         <DiffCodeLineSkeleton width="medium" />
         <DiffCodeLineSkeleton width="long" />
         <DiffCodeLineSkeleton width="short" />
-      </div>
-      <DiffFileHeaderSkeleton titleWidth="short" />
-      <DiffFileHeaderSkeleton titleWidth="long" />
+      </DiffFileCardSkeleton>
+      <DiffFileCardSkeleton titleWidth="short" />
+      <DiffFileCardSkeleton titleWidth="long" />
       <span className="sr-only">{props.label}</span>
     </div>
   );

@@ -6,7 +6,7 @@ import type {
   FileDiffMetadata,
   SelectedLineRange,
 } from "@pierre/diffs";
-import type { CodeViewHandle, CodeViewProps } from "@pierre/diffs/react";
+import type { CodeViewHandle, CodeViewLayout, CodeViewProps } from "@pierre/diffs/react";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useState, type ReactNode, type Ref } from "react";
 
@@ -93,7 +93,8 @@ interface AnnotatableCodeViewProps {
   className?: string;
   renderCodeViewFooter?: () => ReactNode;
   unsafeCSSExtra?: string;
-  renderHeaderMetadata?: (fileDiff: FileDiffMetadata) => ReactNode;
+  layout?: Partial<CodeViewLayout>;
+  renderHeaderMetadata?: (fileDiff: FileDiffMetadata, fileKey: string) => ReactNode;
   renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
   renderHeaderPrefix: (
     fileDiff: FileDiffMetadata,
@@ -125,6 +126,7 @@ export function AnnotatableCodeView({
   className,
   renderCodeViewFooter,
   unsafeCSSExtra,
+  layout,
   renderHeaderMetadata,
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
@@ -281,10 +283,11 @@ export function AnnotatableCodeView({
       {...(onScroll ? { onScroll } : {})}
       {...(className ? { className } : {})}
       {...(unsafeCSSExtra ? { unsafeCSSExtra } : {})}
+      {...(layout ? { layout } : {})}
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
-              item.type === "diff" ? renderHeaderMetadata(item.fileDiff) : null,
+              item.type === "diff" ? renderHeaderMetadata(item.fileDiff, item.id) : null,
           }
         : {})}
       {...(renderCodeViewFooter ? { renderCodeViewFooter } : {})}

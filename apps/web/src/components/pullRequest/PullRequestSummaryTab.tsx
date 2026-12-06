@@ -522,6 +522,7 @@ const DEFAULT_COMMENT_FILTER: typeof CommentFilterSchema.Type = { bots: false, r
 
 // Memoized: it renders every comment, and the panel re-renders on each query state change.
 export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
+  header,
   revealUrl,
   onRevealSettled,
   scrollerRef,
@@ -541,6 +542,8 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   onRefresh,
   onRefreshChecks = onRefresh,
 }: {
+  /** The title block, which scrolls with the summary. */
+  header?: ReactNode;
   /** A clicked link to scroll to, until onRevealSettled reports it shown. */
   revealUrl?: string | undefined;
   onRevealSettled?: ((revealUrl: string) => void) | undefined;
@@ -988,6 +991,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       className="h-full overflow-y-auto outline-none"
       data-pull-request-summary-scroll
     >
+      {header}
       <section className="px-4 pt-2.5 pb-1">
         <div className="space-y-2">
           <PullRequestMetaRow icon={<UsersIcon className="size-3.5" />} label={gt`Reviewers`}>

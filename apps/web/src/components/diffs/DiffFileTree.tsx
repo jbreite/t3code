@@ -1,8 +1,7 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type { FileTreeRowDecorationContext, GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { T, useGT } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useGT } from "gt-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
@@ -14,12 +13,6 @@ import {
 } from "~/pierre-tree-theme";
 
 import {
-  areAllDirectoriesExpanded,
-  setAllDirectoriesExpanded,
-  subscribeOncePerTask,
-} from "../files/fileTreeExpansion";
-import { Button } from "../ui/button";
-import {
   buildDiffFileTreeUpdates,
   compareDiffFileTreeEntries,
   collectDirectoryPaths,
@@ -27,7 +20,12 @@ import {
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
 import { diffFileTreePositions } from "@t3tools/client-runtime/diff-file-order";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  JZB_COUNT_ADDED,
+  JZB_COUNT_DELETED,
+  JZB_TEXT_DIM,
+  JZB_TREE_UNSAFE_CSS,
+} from "./jzb/jzbDiffTheme";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
@@ -37,9 +35,36 @@ interface DiffFileTreeProps {
   readonly selectedPath?: string | null;
   readonly revealRequestId?: number;
   readonly ariaLabel: string;
-  readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** Line counts by real path, shown as +N −N on each file row. */
+  readonly lineStats?: ReadonlyMap<
+    string,
+    { readonly additions: number; readonly deletions: number }
+  >;
+  /** Real paths marked viewed, shown as a check after the line counts. */
+  readonly viewedPaths?: ReadonlySet<string>;
+}
+
+function lineStatParts(stat: { readonly additions: number; readonly deletions: number }) {
+  return [
+    ...(stat.additions > 0
+      ? [
+          {
+            text: `+${stat.additions}`,
+            color: JZB_COUNT_ADDED,
+          },
+        ]
+      : []),
+    ...(stat.deletions > 0
+      ? [
+          {
+            text: `${stat.additions > 0 ? "\u00a0" : ""}−${stat.deletions}`,
+            color: JZB_COUNT_DELETED,
+          },
+        ]
+      : []),
+  ];
 }
 
 export function DiffFileTree({
@@ -48,16 +73,17 @@ export function DiffFileTree({
   selectedPath = null,
   revealRequestId = 0,
   ariaLabel,
-  headerAccessory,
   footer,
   className,
+  lineStats,
+  viewedPaths,
 }: DiffFileTreeProps) {
   const gt = useGT();
   const { resolvedTheme } = useTheme();
   const paths = entries.map((entry) => entry.path);
   const presented = diffFileTreeModel(paths);
   const modelPaths = presented.paths;
-  const icons = presented.icons;
+  const icons = { ...presented.icons, set: "standard" as const, colored: false };
   const directoryPaths = collectDirectoryPaths(modelPaths);
   const positions = diffFileTreePositions(modelPaths);
   const [ordering] = useState(() => {
@@ -89,21 +115,41 @@ export function DiffFileTree({
     }
   });
 
+  const renderRowDecoration = useStableCallback(({ item }: FileTreeRowDecorationContext) => {
+    if (item.kind !== "file") return null;
+    const path = presented.selectionPath(item.path);
+    const stat = lineStats?.get(path);
+    const viewed = viewedPaths?.has(path) === true;
+    const parts = [
+      ...(stat === undefined ? [] : lineStatParts(stat)),
+      ...(viewed ? [{ text: "\u2002✓", color: JZB_TEXT_DIM }] : []),
+    ];
+    if (parts.length === 0) return null;
+    return { text: parts.map((part) => part.text).join(""), parts };
+  });
+  const searchPlaceholder = gt`Filter files…`;
   const { model } = useFileTree({
-    density: "compact",
+    density: "default",
     flattenEmptyDirectories: true,
     initialExpansion: "open",
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
-    search: false,
+    search: true,
+    labels: { searchPlaceholder },
+    renderRowDecoration,
     sort: ordering.sort,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: `${PIERRE_TREE_UNSAFE_CSS}\n${JZB_TREE_UNSAFE_CSS}`,
   });
-  const allDirectoriesExpanded = useSyncExternalStore(
-    (listener) => subscribeOncePerTask(model, listener),
-    () => areAllDirectoriesExpanded(model, directoryPaths),
-  );
+
+  // Pierre reads decorations only while it renders rows, and a label update is what re-renders
+  // them, so a changed viewed set repaints the tree this way.
+  const viewedKey = viewedPaths === undefined ? "" : [...viewedPaths].join("\u0000");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- repaints the imperative Pierre tree's row decorations when the viewed files change
+  useEffect(() => {
+    model.setLabels({ searchPlaceholder });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the viewed set is read by the decoration renderer, not here
+  }, [model, searchPlaceholder, viewedKey]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
   useEffect(() => {
@@ -192,40 +238,6 @@ export function DiffFileTree({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col bg-background", className)}>
-      <div
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 text-xs text-muted-foreground in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
-        data-surface-subheader
-      >
-        <span className="px-1 font-medium text-foreground">
-          <T>Files</T>
-        </span>
-        <span className="ml-auto tabular-nums">{entries.length}</span>
-        {headerAccessory}
-        {directoryPaths.length > 0 ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={
-                  allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`
-                }
-                onClick={() =>
-                  setAllDirectoriesExpanded(model, directoryPaths, !allDirectoriesExpanded)
-                }
-              />
-            }
-            label={allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`}
-          >
-            {allDirectoriesExpanded ? (
-              <ChevronsDownUpIcon className="size-3.5" />
-            ) : (
-              <ChevronsUpDownIcon className="size-3.5" />
-            )}
-          </SharedTooltipTrigger>
-        ) : null}
-      </div>
       <FileTree
         model={model}
         aria-label={ariaLabel}

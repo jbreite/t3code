@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeIntersection } from "~/lib/observeIntersection";
-import { DiffFileHeaderSkeleton } from "../DiffPanelShell";
+import { DiffFileCardSkeleton } from "../DiffPanelShell";
 
 export function DiffFileLoadingBoundary({ load, count }: { load: () => void; count: number }) {
   const gt = useGT();
@@ -25,10 +25,10 @@ export function DiffFileLoadingBoundary({ load, count }: { load: () => void; cou
   }, [isNear, count, loadLatest]);
 
   return (
-    <div ref={observe} role="status" aria-label={gt`Loading diff…`}>
+    <div ref={observe} role="status" aria-label={gt`Loading diff…`} className="space-y-3 pt-3">
       {Array.from({ length: Math.min(count, 4) }, (_, index) => (
-        <div key={index} aria-hidden className="border-b border-border/40">
-          <DiffFileHeaderSkeleton titleWidth="medium" />
+        <div key={index} aria-hidden>
+          <DiffFileCardSkeleton titleWidth="medium" />
         </div>
       ))}
     </div>

@@ -2,16 +2,25 @@
 import {
   CodeView,
   type CodeViewHandle,
+  type CodeViewLayout,
   type CodeViewProps,
   type ControlledCodeViewProps,
   type UncontrolledCodeViewProps,
 } from "@pierre/diffs/react";
 /* oxlint-enable eslint/no-restricted-imports */
+import type { CodeViewItem, FileDiffMetadata } from "@pierre/diffs";
 import { useGT } from "gt-react";
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
+import {
+  JZB_CODE_VIEW_CLASS,
+  JZB_CODE_VIEW_LAYOUT,
+  JZB_DIFF_OPTIONS,
+  JZB_DIFF_UNSAFE_CSS,
+} from "./jzb/jzbDiffTheme";
+import { JzbFileTitle } from "./jzb/JzbFileTitle";
 
 export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 /* A 1fr track's automatic minimum grows with the currently mounted lines. In split
@@ -213,7 +222,14 @@ export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
     transition: none;
   }
 }
+${JZB_DIFF_UNSAFE_CSS}
 `;
+
+/** For Pierre's single-file FileDiff, which StyledDiffCodeView does not wrap: the same look. */
+export const DIFF_VIEW_FILE_OPTIONS = { ...JZB_DIFF_OPTIONS, unsafeCSS: DIFF_VIEW_UNSAFE_CSS };
+export function renderDiffFileTitle(fileDiff: FileDiffMetadata) {
+  return <JzbFileTitle fileDiff={fileDiff} />;
+}
 
 export type StyledDiffCodeViewOptions<LAnnotation> = Omit<
   NonNullable<CodeViewProps<LAnnotation, undefined>["options"]>,
@@ -227,6 +243,7 @@ type StyledDiffCodeViewProps<LAnnotation> = (
   readonly options?: StyledDiffCodeViewOptions<LAnnotation>;
   readonly viewerRef?: Ref<CodeViewHandle<LAnnotation, undefined>>;
   readonly unsafeCSSExtra?: string;
+  readonly layout?: Partial<CodeViewLayout>;
 };
 
 export function StyledDiffCodeView<LAnnotation = undefined>({
@@ -234,6 +251,8 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   viewerRef,
   className,
   unsafeCSSExtra,
+  layout,
+  renderHeaderFilenameSuffix,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
@@ -251,10 +270,22 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
         {...(viewerRef ? { ref: viewerRef } : {})}
         className={
           className
-            ? `diff-render-surface [--code-background:var(--background)] outline-none ${className}`
-            : "diff-render-surface [--code-background:var(--background)] outline-none"
+            ? `diff-render-surface [--code-background:var(--background)] outline-none ${JZB_CODE_VIEW_CLASS} ${className}`
+            : `diff-render-surface [--code-background:var(--background)] outline-none ${JZB_CODE_VIEW_CLASS}`
+        }
+        // The theme hides Pierre's one-colour path; every file header shows this title instead.
+        renderHeaderFilenameSuffix={(item: CodeViewItem<LAnnotation>): ReactNode =>
+          item.type === "diff" ? (
+            <>
+              <JzbFileTitle fileDiff={item.fileDiff} />
+              {renderHeaderFilenameSuffix?.(item)}
+            </>
+          ) : (
+            renderHeaderFilenameSuffix?.(item)
+          )
         }
         options={{
+          ...JZB_DIFF_OPTIONS,
           ...options,
           unsafeCSS: unsafeCSSExtra
             ? `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}\n${unsafeCSSExtra}`
@@ -266,11 +297,10 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
             // gap.
             spacing: 0,
             paddingTop: 0,
-            // Include Pierre's 8px --diffs-gap-fallback in metrics or each expanded file loses a scrollable
-            // row.
-            paddingBottom: 8,
+            // Files end at their last line: the theme drops Pierre's gap and scrollbar lane below it.
+            paddingBottom: 0,
           },
-          layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+          layout: { ...JZB_CODE_VIEW_LAYOUT, ...layout },
         }}
       />
     </DiffWorkerPoolProvider>

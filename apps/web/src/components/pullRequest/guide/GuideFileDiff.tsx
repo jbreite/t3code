@@ -12,7 +12,7 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
-import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
+import { DIFF_VIEW_FILE_OPTIONS } from "../../diffs/StyledDiffCodeView";
 import {
   getReviewPositionAnchor,
   PendingReviewCommentCard,
@@ -86,6 +86,7 @@ export function GuideFileDiff({
   const interactive = commenting !== null && draft === null;
 
   const options = {
+    ...DIFF_VIEW_FILE_OPTIONS,
     diffStyle: "unified" as const,
     lineDiffType: "none" as const,
     overflow: "scroll" as const,
@@ -93,7 +94,6 @@ export function GuideFileDiff({
     theme: diffThemeName,
     themeType: resolvedTheme,
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
-    unsafeCSS: DIFF_VIEW_UNSAFE_CSS,
     enableGutterUtility: interactive,
     enableLineSelection: interactive,
     onGutterUtilityClick: beginComment,

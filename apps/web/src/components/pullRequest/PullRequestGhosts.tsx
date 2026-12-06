@@ -155,8 +155,8 @@ export function PullRequestDetailGhost({
       )}
     >
       <div className="@container/pr-header grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
-        <div className="pl-4 grid h-7 min-w-0 items-center overflow-hidden">
-          <div className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground sm:text-xs">
+        <div className="pl-4 grid h-10 min-w-0 items-center overflow-hidden">
+          <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground sm:text-xs">
             {onBack ? (
               <Button
                 size="icon-micro"
@@ -170,7 +170,9 @@ export function PullRequestDetailGhost({
             ) : null}
             {seed ? (
               <>
-                <span className="min-w-0 truncate font-medium">{seed.repository}</span>
+                <span className="min-w-0 max-w-[40%] shrink-[2] truncate">{seed.repository}</span>
+                <ChevronRightIcon aria-hidden className="size-3 shrink-0 opacity-60" />
+                <span className="min-w-0 truncate font-medium text-foreground">{seed.title}</span>
                 <InlineButton
                   onClick={(event) => void openLink(seed.url, { event }).catch(console.error)}
                   onAuxClick={(event) => {
@@ -197,7 +199,7 @@ export function PullRequestDetailGhost({
             )}
           </div>
         </div>
-        <div className="mr-4 flex h-7 shrink-0 items-center justify-end gap-1">
+        <div className="mr-4 flex h-10 shrink-0 items-center justify-end gap-1">
           {actions ?? <GhostBar className="h-6 w-16 rounded-md" />}
           <Button
             size="icon-xs"
@@ -233,140 +235,6 @@ export function PullRequestDetailGhost({
           ) : null}
         </div>
 
-        <div className="col-span-2 grid grid-rows-[1fr]">
-          <div className="min-h-0 overflow-hidden">
-            <PullRequestDetailHeaderBody
-              title={
-                <PullRequestDetailTitleRow>
-                  {seed ? (
-                    <h1 className="truncate text-base font-semibold leading-snug">{seed.title}</h1>
-                  ) : (
-                    <GhostBar className="h-5 w-4/5 max-w-md" />
-                  )}
-                </PullRequestDetailTitleRow>
-              }
-              author={
-                seed ? (
-                  <PullRequestActorLabel actor={seed.author ?? null} tooltip={false} />
-                ) : (
-                  <span className="flex items-center gap-1.5">
-                    <GhostBar className="size-4 rounded-full" />
-                    <GhostBar className="h-3 w-14" />
-                  </span>
-                )
-              }
-              updated={
-                seed ? (
-                  <span>
-                    <T context="followed by a relative time such as 5m ago or just now">
-                      updated{" "}
-                      <Var>
-                        <RelativeTime timestamp={seed.updatedAt} />
-                      </Var>
-                    </T>
-                  </span>
-                ) : (
-                  <GhostBar className="h-3 w-16" />
-                )
-              }
-              checkout={
-                checkout ? (
-                  <PullRequestCopyableCode
-                    key={checkout}
-                    value={checkout}
-                    target={{
-                      target: `${terminology.singular} checkout command`,
-                      unavailableMessage: msg`Clipboard API is unavailable while copying ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )} checkout command.`,
-                      failureMessage: msg`Failed to copy ${select(
-                        { term: changeRequestTermKind(terminology) },
-                        {
-                          mr: "merge request",
-                          cr: "change request",
-                          other: "pull request",
-                        },
-                      )} checkout command to the clipboard.`,
-                    }}
-                    copyLabel={gt`Copy checkout command`}
-                    copiedLabel={gt`Checkout command copied`}
-                    className="ml-auto font-mono"
-                    tooltipSide="bottom"
-                    {...(onCheckoutError ? { onError: onCheckoutError } : {})}
-                  />
-                ) : null
-              }
-              base={
-                <span className="inline-flex min-w-0 max-w-[40%] shrink-0 items-center gap-1">
-                  {seed ? (
-                    <code className="flex min-w-0">
-                      <MiddleTruncate value={seed.baseBranch} />
-                    </code>
-                  ) : (
-                    <GhostBar className="h-3 w-12" />
-                  )}
-                </span>
-              }
-              head={
-                seed ? (
-                  <PullRequestCopyableCode
-                    key={seed.headBranch}
-                    value={seed.headBranch}
-                    target={{
-                      target: "branch name",
-                      unavailableMessage: msg(
-                        "Clipboard API is unavailable while copying branch name.",
-                      ),
-                      failureMessage: msg("Failed to copy branch name to the clipboard."),
-                    }}
-                    copyLabel={gt`Copy ${select(
-                      { term: changeRequestTermKind(terminology) },
-                      {
-                        mr: "merge request",
-                        cr: "change request",
-                        other: "pull request",
-                      },
-                    )} branch`}
-                    copiedLabel={gt`Branch name copied`}
-                    className="min-w-0 font-mono"
-                  />
-                ) : (
-                  <GhostBar className="h-3 w-32 flex-1" />
-                )
-              }
-              files={
-                changedFiles === null ? (
-                  <GhostBar className="h-3 w-10" />
-                ) : (
-                  gt`${plural(
-                    { count: changedFiles },
-                    {
-                      one: part`${{ formatted: changedFiles.toLocaleString() }} file`,
-                      other: part`${{ formatted: changedFiles.toLocaleString() }} files`,
-                    },
-                  )}`
-                )
-              }
-              diffStat={
-                seed ? (
-                  <PullRequestDiffStat
-                    additions={seed.additions ?? 0}
-                    deletions={seed.deletions ?? 0}
-                    className="shrink-0 font-mono text-xs"
-                  />
-                ) : (
-                  <GhostBar className="h-3 w-20" />
-                )
-              }
-            />
-          </div>
-        </div>
-
         <PullRequestDetailTabBar tabs={tabs} value={selectedTab} inert>
           {checksPresentation ? (
             <PullRequestChecksStatusLine
@@ -388,6 +256,137 @@ export function PullRequestDetailGhost({
         data-workspace-focus-default
         className="min-h-0 flex-1 overflow-hidden outline-none"
       >
+        <PullRequestDetailHeaderBody
+          title={
+            <PullRequestDetailTitleRow>
+              {seed ? (
+                <h1 className="text-xl font-semibold leading-tight text-balance break-words">
+                  {seed.title}
+                </h1>
+              ) : (
+                <GhostBar className="h-5 w-4/5 max-w-md" />
+              )}
+            </PullRequestDetailTitleRow>
+          }
+          author={
+            seed ? (
+              <PullRequestActorLabel actor={seed.author ?? null} tooltip={false} />
+            ) : (
+              <span className="flex items-center gap-1.5">
+                <GhostBar className="size-4 rounded-full" />
+                <GhostBar className="h-3 w-14" />
+              </span>
+            )
+          }
+          updated={
+            seed ? (
+              <span>
+                <T context="followed by a relative time such as 5m ago or just now">
+                  updated{" "}
+                  <Var>
+                    <RelativeTime timestamp={seed.updatedAt} />
+                  </Var>
+                </T>
+              </span>
+            ) : (
+              <GhostBar className="h-3 w-16" />
+            )
+          }
+          checkout={
+            checkout ? (
+              <PullRequestCopyableCode
+                key={checkout}
+                value={checkout}
+                target={{
+                  target: `${terminology.singular} checkout command`,
+                  unavailableMessage: msg`Clipboard API is unavailable while copying ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )} checkout command.`,
+                  failureMessage: msg`Failed to copy ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )} checkout command to the clipboard.`,
+                }}
+                copyLabel={gt`Copy checkout command`}
+                copiedLabel={gt`Checkout command copied`}
+                className="ml-auto font-mono"
+                tooltipSide="bottom"
+                {...(onCheckoutError ? { onError: onCheckoutError } : {})}
+              />
+            ) : null
+          }
+          base={
+            <span className="inline-flex min-w-0 max-w-[40%] shrink-0 items-center gap-1">
+              {seed ? (
+                <code className="flex min-w-0">
+                  <MiddleTruncate value={seed.baseBranch} />
+                </code>
+              ) : (
+                <GhostBar className="h-3 w-12" />
+              )}
+            </span>
+          }
+          head={
+            seed ? (
+              <PullRequestCopyableCode
+                key={seed.headBranch}
+                value={seed.headBranch}
+                target={{
+                  target: "branch name",
+                  unavailableMessage: msg(
+                    "Clipboard API is unavailable while copying branch name.",
+                  ),
+                  failureMessage: msg("Failed to copy branch name to the clipboard."),
+                }}
+                copyLabel={gt`Copy ${select(
+                  { term: changeRequestTermKind(terminology) },
+                  {
+                    mr: "merge request",
+                    cr: "change request",
+                    other: "pull request",
+                  },
+                )} branch`}
+                copiedLabel={gt`Branch name copied`}
+                className="min-w-0 font-mono"
+              />
+            ) : (
+              <GhostBar className="h-3 w-32 flex-1" />
+            )
+          }
+          files={
+            changedFiles === null ? (
+              <GhostBar className="h-3 w-10" />
+            ) : (
+              gt`${plural(
+                { count: changedFiles },
+                {
+                  one: part`${{ formatted: changedFiles.toLocaleString() }} file`,
+                  other: part`${{ formatted: changedFiles.toLocaleString() }} files`,
+                },
+              )}`
+            )
+          }
+          diffStat={
+            seed ? (
+              <PullRequestDiffStat
+                additions={seed.additions ?? 0}
+                deletions={seed.deletions ?? 0}
+                className="shrink-0 font-mono text-xs"
+              />
+            ) : (
+              <GhostBar className="h-3 w-20" />
+            )
+          }
+        />
         <section className="px-4 pt-2.5 pb-1">
           <div className="space-y-2">
             <div className="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">

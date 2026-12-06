@@ -13,6 +13,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { use, type ReactNode } from "react";
 import { FileDiff } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
+import { DIFF_VIEW_FILE_OPTIONS, renderDiffFileTitle } from "../diffs/StyledDiffCodeView";
 import {
   type ChatFileAttachment,
   type ChatImageAttachment,
@@ -630,7 +631,9 @@ function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentConte
             <FileDiff
               key={resolveFileDiffPath(fileDiff)}
               fileDiff={fileDiff}
+              renderHeaderFilenameSuffix={renderDiffFileTitle}
               options={{
+                ...DIFF_VIEW_FILE_OPTIONS,
                 collapsed: false,
                 diffStyle: "unified",
                 theme: diffThemeName,

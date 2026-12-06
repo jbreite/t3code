@@ -112,7 +112,13 @@ vi.mock("~/editorPreferences", () => ({
     return { _tag: "Success" };
   },
 }));
-vi.mock("~/fileContextMenu", () => ({ useFileContextMenuHandler: () => () => {} }));
+vi.mock("~/fileContextMenu", () => ({
+  useFileContextMenu: () => ({
+    buildItems: () => [],
+    activate: () => Promise.resolve(),
+    show: () => Promise.resolve(),
+  }),
+}));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => async () => {} }));
 vi.mock("./diffs/DiffCommentAnnotation", () => ({ DiffCommentAnnotation: () => null }));
 vi.mock(import("~/assets/assetUrls"), async (original) => ({
@@ -142,7 +148,6 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   },
 }));
 vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
-vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
 
 import DiffPanel from "./DiffPanel";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -323,7 +328,7 @@ it("opens a repository-relative file from a nested project without a remote", as
       <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  await userEvent.click(screen.getByText(path, { exact: true }).first());
   expect(
     selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
   ).toMatchObject({ activeSurfaceId: "file:back\\slash.txt" });
@@ -365,7 +370,7 @@ it.each([
       </div>
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  await userEvent.click(screen.getByText(path, { exact: true }).first());
   const { activeSurfaceId } = selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,
@@ -439,7 +444,7 @@ it.each([
       </div>
     </RegistryContext.Provider>,
   );
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(path, { exact: true }).first()).toBeVisible();
   const readsBeforeCommit = reads;
   // The commit leaves nothing uncommitted, and status says so.
   context.registry.set(status, dirty(0));
@@ -468,12 +473,16 @@ it("explains a branch diff whose only changes are hidden test files", async () =
       </div>
     </RegistryContext.Provider>,
   );
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Hide test files", exact: true }));
+  await expect.element(screen.getByText(path, { exact: true }).first()).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Display options", exact: true }));
+  await userEvent.click(
+    screen.getByRole("menuitemcheckbox", { name: "Hide test files", exact: true }),
+  );
+  await userEvent.keyboard("{Escape}");
   await expect.element(screen.getByText(path, { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText("1 test file hidden", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Show test files", exact: true }));
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(path, { exact: true }).first()).toBeVisible();
 });
 
 it.each([false, true])(
@@ -605,7 +614,9 @@ it("says a turn diff cut off at the server's size limit is incomplete", async ()
   );
   await expect.element(screen.getByText("first.txt", { exact: true }).first()).toBeVisible();
   await expect
-    .element(screen.getByText("This preview exceeds the size limit. Changes shown are incomplete."))
+    .element(
+      screen.getByLabelText("This preview exceeds the size limit. Changes shown are incomplete."),
+    )
     .toBeVisible();
 });
 
@@ -751,7 +762,7 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
   await expect
     .element(screen.getByRole("button", { name: "Collapse src/a.ts", exact: true }))
     .toHaveAttribute("aria-expanded", "true");
-  await userEvent.click(screen.getByText("src/a.ts", { exact: true }));
+  await userEvent.click(screen.getByText("src/a.ts", { exact: true }).first());
   await vi.waitFor(() =>
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),

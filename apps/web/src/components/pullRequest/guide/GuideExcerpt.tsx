@@ -25,7 +25,11 @@ import {
 } from "~/reviewCommentContext";
 
 import { DiffCommentAnnotation } from "../../diffs/DiffCommentAnnotation";
-import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
+import {
+  DIFF_VIEW_FILE_OPTIONS,
+  DIFF_VIEW_UNSAFE_CSS,
+  renderDiffFileTitle,
+} from "../../diffs/StyledDiffCodeView";
 import { Button } from "../../ui/button";
 import {
   getReviewPositionAnchor,
@@ -243,6 +247,7 @@ function ExcerptDiff({
   const interactive = commenting !== null && draft === null;
 
   const options = {
+    ...DIFF_VIEW_FILE_OPTIONS,
     diffStyle: "unified" as const,
     lineDiffType: "none" as const,
     overflow: "scroll" as const,
@@ -260,10 +265,11 @@ function ExcerptDiff({
   };
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border border-border/60">
+    <div className="min-w-0">
       <FileDiff<ExcerptAnnotation>
         fileDiff={slice.fileDiff}
         options={options}
+        renderHeaderFilenameSuffix={renderDiffFileTitle}
         lineAnnotations={annotations}
         selectedLines={draft?.range ?? null}
         renderAnnotation={(annotation) => (

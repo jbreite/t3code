@@ -179,6 +179,25 @@ import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/worksp
 import { act, render, stubGlobal } from "../../../test/render";
 import PullRequestCodeTab from "./PullRequestCodeTab";
 
+type Screen = Awaited<ReturnType<typeof render>>;
+
+async function toggleDisplayOption(screen: Screen, name: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Display options", exact: true }));
+  await userEvent.click(page.getByRole("menuitemcheckbox", { name, exact: true }));
+  await userEvent.keyboard("{Escape}");
+}
+
+async function expectDisplayOption(screen: Screen, name: string, checked: boolean) {
+  await userEvent.click(screen.getByRole("button", { name: "Display options", exact: true }));
+  await expect
+    .element(page.getByRole("menuitemcheckbox", { name, exact: true }))
+    .toHaveAttribute("aria-checked", String(checked));
+  await userEvent.keyboard("{Escape}");
+}
+
+// The visible file title is slotted into its diff's host, outside the shadow root.
+const diffHost = (title: Element) => title.closest("diffs-container")!;
+
 const detail: PullRequestDetailView = {
   provider: SourceControlProviderKind.make("github"),
   projectId: ProjectId.make("project"),
@@ -292,7 +311,7 @@ it("can show test files again from the narrow Code tab empty state", async () =>
   const container = document.createElement("div");
   container.className = "h-[700px] w-[429px]";
   await using screen = await render(tab(0), { container });
-  await screen.getByRole("button", { name: "Hide test files", exact: true }).click();
+  await toggleDisplayOption(screen, "Hide test files");
 
   await expect.element(screen.getByText("1 test file hidden", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Show test files", exact: true }).click();
@@ -439,7 +458,7 @@ it("pages forward to a file asked for that is not loaded yet, then scrolls to it
   const container = pagedContainer();
   await using screen = await render(tab(0), { container });
   await expect.element(screen.getByText("early-0.ts", { exact: true }).first()).toBeVisible();
-  await screen.getByRole("button", { name: "Hide test files" }).click();
+  await toggleDisplayOption(screen, "Hide test files");
 
   const url = `${detail.url}/files#diff-${bytesToHex(sha256(new TextEncoder().encode("late.test.ts")))}R4-R5`;
   const settled = vi.fn();
@@ -468,7 +487,7 @@ it("keeps a linked test file expanded when a refresh changes the rest of the dif
   const container = document.createElement("div");
   container.className = "flex h-[700px] w-[900px]";
   await using screen = await render(tab(0), { container });
-  await screen.getByRole("button", { name: "Hide test files" }).click();
+  await toggleDisplayOption(screen, "Hide test files");
 
   const path = "early-1.test.ts";
   const url = `${detail.url}/files#diff-${bytesToHex(sha256(new TextEncoder().encode(path)))}`;
@@ -520,7 +539,7 @@ it("keeps an unfinished inline comment when a background refresh changes another
   await using screen = await render(reviewTab(0), { container });
   const header = screen.getByText("early-0.ts", { exact: true }).first();
   await expect.element(header).toBeVisible();
-  const root = header.element().getRootNode() as ShadowRoot;
+  const root = diffHost(header.element()).shadowRoot!;
   await userEvent.click(root.querySelector<HTMLElement>('[data-column-number="1"]')!);
   const input = () => screen.getByRole("textbox", { name: "Comment on lines early-0.ts:1" });
   await input().fill("Unsent review note");
@@ -558,7 +577,7 @@ it("keeps a source file expanded when a background refresh changes another file"
   const diffToggle = async (path: string) => {
     const header = screen.getByText(path, { exact: true }).first();
     await expect.element(header).toBeVisible();
-    const { host } = header.element().getRootNode() as ShadowRoot;
+    const host = diffHost(header.element());
     return page.elementLocator(host).getByRole("button", { name: /^(Expand|Collapse) diff$/ });
   };
   const toggle = await diffToggle("early-0.ts");
@@ -609,18 +628,18 @@ async function renderShortPages(stack: AsyncDisposableStack) {
     const scroller = container.querySelector(".diff-render-surface")!;
     const header = await vi.waitFor(() => {
       scroller.scrollTop = scroller.scrollHeight;
-      return screen.getByText(path, { exact: true }).element();
+      return screen.getByText(path, { exact: true }).first().element();
     });
-    const { host } = header.getRootNode() as ShadowRoot;
+    const host = diffHost(header);
     return page.elementLocator(host).getByRole("button", { name: /^(Expand|Collapse) diff$/ });
   };
-  const filter = screen.getByRole("button", { name: "Hide test files" });
-  return { screen, loadNextPage, diffToggle, filter };
+  const toggleTestFiles = () => toggleDisplayOption(screen, "Hide test files");
+  return { screen, loadNextPage, diffToggle, toggleTestFiles };
 }
 
 it("keeps a later test file folded by hand through a refresh and bulk toggles while hidden", async () => {
   await using stack = new AsyncDisposableStack();
-  const { screen, loadNextPage, diffToggle, filter } = await renderShortPages(stack);
+  const { screen, loadNextPage, diffToggle, toggleTestFiles } = await renderShortPages(stack);
   await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("1 / 4", { exact: true })).toBeVisible();
   await loadNextPage();
@@ -628,7 +647,7 @@ it("keeps a later test file folded by hand through a refresh and bulk toggles wh
   const lateTest = await diffToggle("late.test.ts");
   await lateTest.click();
   await expect.element(lateTest).toHaveAttribute("aria-expanded", "false");
-  await filter.click();
+  await toggleTestFiles();
   await expect.element(screen.getByText("1 / 2", { exact: true })).toBeVisible();
 
   // A refresh drops the loaded later page, so the bulk toggles below run without it.
@@ -637,7 +656,7 @@ it("keeps a later test file folded by hand through a refresh and bulk toggles wh
   await screen.getByRole("button", { name: "Collapse all files", exact: true }).click();
   await screen.getByRole("button", { name: "Expand all files", exact: true }).click();
   await loadNextPage();
-  await filter.click();
+  await toggleTestFiles();
 
   await expect.element(screen.getByText("4 files", { exact: true })).toBeVisible();
   await expect.element(await diffToggle("late.test.ts")).toHaveAttribute("aria-expanded", "false");
@@ -961,27 +980,20 @@ it("follows whitespace setting changes until the tab toggle overrides it", async
       .querySelector("diffs-container")
       ?.shadowRoot?.querySelectorAll('[data-line][data-line-type="change-addition"]').length ?? 0;
 
-  await expect
-    .element(screen.getByRole("button", { name: "Show whitespace changes" }))
-    .toBeVisible();
+  const option = "Hide whitespace changes";
+  await expectDisplayOption(screen, option, true);
   expect(changedLines()).toBe(0);
 
   await setIgnoreWhitespace(false);
-  await expect
-    .element(screen.getByRole("button", { name: "Hide whitespace changes" }))
-    .toBeVisible();
+  await expectDisplayOption(screen, option, false);
   await vi.waitFor(() => expect(changedLines()).toBe(1));
 
-  await screen.getByRole("button", { name: "Hide whitespace changes" }).click();
-  await expect
-    .element(screen.getByRole("button", { name: "Show whitespace changes" }))
-    .toBeVisible();
+  await toggleDisplayOption(screen, option);
+  await expectDisplayOption(screen, option, true);
   await vi.waitFor(() => expect(changedLines()).toBe(0));
 
   await setIgnoreWhitespace(true);
   await setIgnoreWhitespace(false);
-  await expect
-    .element(screen.getByRole("button", { name: "Show whitespace changes" }))
-    .toBeVisible();
+  await expectDisplayOption(screen, option, true);
   expect(changedLines()).toBe(0);
 });
