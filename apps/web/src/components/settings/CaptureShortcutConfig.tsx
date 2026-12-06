@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { FileDiff } from "@pierre/diffs/react";
+import { DIFF_VIEW_FILE_OPTIONS, renderDiffFileTitle } from "../diffs/StyledDiffCodeView";
 import { T, useGT, Var } from "gt-react";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -177,12 +178,14 @@ export function CaptureShortcutConfig({
           </p>
           {diff ? (
             <div
-              className="max-h-80 overflow-auto rounded-lg border text-xs"
+              className="max-h-80 overflow-auto rounded-lg text-xs"
               aria-label={gt`Shortcut changes`}
             >
               <FileDiff
                 fileDiff={diff}
+                renderHeaderFilenameSuffix={renderDiffFileTitle}
                 options={{
+                  ...DIFF_VIEW_FILE_OPTIONS,
                   diffStyle: "unified",
                   theme: diffThemeName,
                   overflow: "wrap",

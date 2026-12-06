@@ -42,7 +42,7 @@ function HostMenuItem<T extends string>({
 
 /* JZB UI's checkbox: the check draws itself in when marked. A transition, not an animation, so
    headers the virtualizer remounts show their state without replaying it. */
-function ReviewedMark({ checked }: { readonly checked: boolean }) {
+export function JzbCheckMark({ checked }: { readonly checked: boolean }) {
   return (
     <span
       aria-hidden
@@ -100,7 +100,7 @@ export function JzbFileHeaderActions<A extends string>({
             onReviewedChange(!reviewed);
           }}
         >
-          <ReviewedMark checked={reviewed} />
+          <JzbCheckMark checked={reviewed} />
           <span aria-hidden className="@max-[26rem]:hidden">
             <T context="diff file marked as reviewed">Reviewed</T>
           </span>

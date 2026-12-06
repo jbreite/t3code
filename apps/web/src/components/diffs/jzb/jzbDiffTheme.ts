@@ -1,8 +1,7 @@
 import "./openMono.css";
 
-/* The JZB look for the Diff pane, layered on top of DIFF_VIEW_UNSAFE_CSS through the
-   viewer's unsafeCSSExtra hook. Every value lives here so upstream merges rarely touch it.
-   Light values are derived from the dark ones. */
+/* The app's diff styling, used by every diff view through DIFF_VIEW_UNSAFE_CSS. Every value lives
+   here so upstream merges rarely touch it. Light values are derived from the dark ones. */
 
 const SURFACE = "light-dark(lch(99.2 0.4 272), lch(9.2 0.85 272))";
 const TEXT = "light-dark(lch(14 2 272), lch(90.5 1.2 272))";
@@ -35,8 +34,8 @@ export const JZB_FILE_NAME_COLOR: Partial<Record<string, string>> = {
    vertical placement, so spacing goes through its layout, never CSS margins. No top padding: the
    first card starts where pinned headers stick, 12px under the bar. */
 export const JZB_CODE_VIEW_LAYOUT = { paddingTop: 0, paddingBottom: 12, gap: 12 } as const;
-/* The scrollbar lane is always reserved and taken out of the right padding, so cards end where
-   the toolbar above them does whether or not the list scrolls. */
+/* 12px from the pane on both sides. The scrollbar lane is always reserved and counts toward the
+   right inset, so cards end where a toolbar above them does whether or not the list scrolls. */
 export const JZB_CODE_VIEW_CLASS =
   "ps-3 pe-[calc(12px-var(--app-scrollbar-width))] [scrollbar-gutter:stable]";
 
@@ -158,7 +157,7 @@ export const JZB_DIFF_UNSAFE_CSS = `
   pointer-events: none;
 }
 /* Cards end at their last line: no horizontal scrollbar lane below it. Unwrapped lines still
-   scroll sideways by trackpad or shift-wheel. DiffPanel's itemPaddingBottom matches. */
+   scroll sideways by trackpad or shift-wheel. StyledDiffCodeView's item metrics match. */
 [data-code] {
   padding-bottom: 0 !important;
   scrollbar-width: none !important;
