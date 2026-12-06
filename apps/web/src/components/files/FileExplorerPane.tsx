@@ -24,6 +24,7 @@ export function FileExplorerPane({
   minWidth = MIN_WIDTH,
   resizeLabel,
   side = "right",
+  className,
 }: {
   resizable: boolean;
   children: ReactNode;
@@ -33,6 +34,7 @@ export function FileExplorerPane({
   minWidth?: number;
   resizeLabel?: string;
   side?: "left" | "right";
+  className?: string;
 }) {
   const gt = useGT();
   const [maxWidth, setMaxWidth] = useState(MAX_WIDTH);
@@ -77,6 +79,7 @@ export function FileExplorerPane({
             ? "order-first ps-2.5"
             : "border-l border-border/60"
           : "flex-1",
+        className,
       )}
       style={
         resizable

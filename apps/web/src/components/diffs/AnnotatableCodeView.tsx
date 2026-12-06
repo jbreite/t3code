@@ -94,7 +94,8 @@ interface AnnotatableCodeViewProps {
   renderCodeViewFooter?: () => ReactNode;
   unsafeCSSExtra?: string;
   layout?: Partial<CodeViewLayout>;
-  renderHeaderMetadata?: (fileDiff: FileDiffMetadata) => ReactNode;
+  itemPaddingBottom?: number;
+  renderHeaderMetadata?: (fileDiff: FileDiffMetadata, fileKey: string) => ReactNode;
   renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
   renderHeaderPrefix: (
     fileDiff: FileDiffMetadata,
@@ -127,6 +128,7 @@ export function AnnotatableCodeView({
   renderCodeViewFooter,
   unsafeCSSExtra,
   layout,
+  itemPaddingBottom,
   renderHeaderMetadata,
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
@@ -284,10 +286,11 @@ export function AnnotatableCodeView({
       {...(className ? { className } : {})}
       {...(unsafeCSSExtra ? { unsafeCSSExtra } : {})}
       {...(layout ? { layout } : {})}
+      {...(itemPaddingBottom === undefined ? {} : { itemPaddingBottom })}
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>
-              item.type === "diff" ? renderHeaderMetadata(item.fileDiff) : null,
+              item.type === "diff" ? renderHeaderMetadata(item.fileDiff, item.id) : null,
           }
         : {})}
       {...(renderCodeViewFooter ? { renderCodeViewFooter } : {})}

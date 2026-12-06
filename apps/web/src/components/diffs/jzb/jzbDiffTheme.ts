@@ -9,7 +9,7 @@ const TEXT = "light-dark(lch(14 2 272), lch(90.5 1.2 272))";
 const TEXT_DIM = "light-dark(lch(46 1.4 272), lch(63.3 1.4 272))";
 const LINE_NUMBER = "light-dark(lch(68 1.2 272), lch(37 1.2 272))";
 const HOVER = "light-dark(lch(96.4 0.8 272), lch(12 0.9 272))";
-const CARD_EDGE = "light-dark(lch(91 1 272), lch(16 1 272))";
+const CARD_EDGE = "light-dark(lch(87 1.5 272), lch(16 1 272))";
 const ADDITION = "light-dark(lch(94.5 12 149), lch(20.5 17.2 148.7))";
 const ADDITION_EMPHASIS = "light-dark(lch(88 26 149), lch(28 26 148.7))";
 const ADDITION_BAR = "light-dark(lch(58 62 142), lch(70 70 142))";
@@ -28,8 +28,9 @@ export const JZB_FILE_NAME_COLOR: Partial<Record<string, string>> = {
 };
 
 /* Each file is a card: inset from the pane edges with a gap between cards. The virtualizer owns
-   vertical placement, so spacing goes through its layout, never CSS margins. */
-export const JZB_CODE_VIEW_LAYOUT = { paddingTop: 12, paddingBottom: 12, gap: 12 } as const;
+   vertical placement, so spacing goes through its layout, never CSS margins. No top padding: the
+   first card starts where pinned headers stick, 12px under the bar. */
+export const JZB_CODE_VIEW_LAYOUT = { paddingTop: 0, paddingBottom: 12, gap: 12 } as const;
 export const JZB_CODE_VIEW_CLASS = "px-3";
 
 export const JZB_DIFF_OPTIONS = {
@@ -87,20 +88,126 @@ export const JZB_DIFF_UNSAFE_CSS = `
   text-indent: -4ch;
 }
 
-/* Card edge drawn with an outline so it adds no height the virtualizer doesn't know about.
-   !important because the app's global outline-color rule on * outranks :host. */
+/* The card edge is an overlay: an outline or border paints under the code rows, whose change
+   backgrounds would hide it. As a pseudo-element it adds no height the virtualizer doesn't know
+   about. */
 :host {
   display: block !important;
+  /* Lets header controls fold away in a narrow card. */
+  container-type: inline-size;
+  position: relative;
   border-radius: 8px !important;
   overflow: clip !important;
-  outline: 1px solid ${CARD_EDGE} !important;
-  outline-offset: -1px !important;
+  outline: none !important;
+  view-timeline: --jzb-card block;
+}
+/* A card's pinned header rides down to its bottom as the card scrolls away, and covers the
+   rounded bottom corners. This outline fades in over the last 8px before that, above the header. */
+:host::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: auto 0 0 !important;
+  height: 16px !important;
+  z-index: 7 !important;
+  border: 1px solid ${CARD_EDGE} !important;
+  border-top: 0 !important;
+  border-radius: 0 0 8px 8px !important;
+  pointer-events: none !important;
+  opacity: 0;
+}
+@supports (animation-timeline: view()) {
+  :host::before {
+    animation: jzb-card-end linear both;
+    animation-timeline: --jzb-card;
+    animation-range: cover calc(100% - 40px) cover calc(100% - 32px);
+  }
+}
+@keyframes jzb-card-end {
+  to {
+    opacity: 1;
+  }
+}
+/* !important: the page's own rules (Tailwind's border reset) outrank :host styles here. */
+:host::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 5 !important;
+  border: 1px solid ${CARD_EDGE} !important;
+  border-left-color: transparent !important;
+  border-radius: inherit !important;
+  pointer-events: none !important;
+}
+/* The left edge lives in the gutter instead, under the change bars, so a bar replaces the edge
+   beside its line rather than sitting inside it. */
+:is([data-unified], [data-deletions]) > [data-gutter]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-left: 1px solid ${CARD_EDGE};
+  border-bottom: 1px solid ${CARD_EDGE};
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+/* Cards end at their last line: no horizontal scrollbar lane below it. Unwrapped lines still
+   scroll sideways by trackpad or shift-wheel. DiffPanel's itemPaddingBottom matches. */
+[data-code] {
+  padding-bottom: 0 !important;
+  scrollbar-width: none !important;
 }
 
 /* JzbFileTitle renders the name and folder in the filename slot instead. */
 [data-header-content] > [data-change-icon],
 [data-header-content] > [data-title] {
   display: none !important;
+}
+
+/* The slots wrap their content in block divs; as flex rows the title, counts and actions share
+   one centre line, and the title's folder truncates when the actions need the room. */
+::slotted([slot="header-filename-suffix"]),
+::slotted([slot="header-metadata"]) {
+  display: flex !important;
+  align-items: center;
+  min-width: 0;
+}
+
+[data-diffs-header] {
+  column-gap: 12px;
+}
+
+/* The add-comment button takes the hovered line's number slot instead of spilling over the
+   number and into the code. */
+[data-column-number] [data-gutter-utility-slot] {
+  left: 0 !important;
+  right: 4px !important;
+  justify-content: flex-end !important;
+}
+[data-column-number] [data-utility-button] {
+  margin-inline: 0 !important;
+}
+[data-column-number]:has([data-gutter-utility-slot]) [data-line-number-content],
+[data-column-number]:has([data-gutter-utility-slot])::after {
+  visibility: hidden;
+}
+
+/* The hunk expander's chevron lines up under the file header's fold chevron. */
+[data-separator] [data-expand-button] {
+  justify-content: flex-start !important;
+}
+
+/* Thin solid change bars, as in Linear; Pierre's are 4px and stipple deletions. */
+[data-indicators="bars"]
+  [data-column-number]:is([data-line-type="change-addition"], [data-line-type="change-deletion"])::before {
+  width: 2px;
+  z-index: 2;
+}
+[data-indicators="bars"] [data-column-number][data-line-type="change-addition"]::before {
+  background-color: ${ADDITION_BAR};
+}
+[data-indicators="bars"] [data-column-number][data-line-type="change-deletion"]::before {
+  background-image: none;
+  background-color: ${DELETION_BAR};
 }
 
 /* Deleted lines show a minus instead of their old line number, leaving one column of numbers. */
@@ -121,6 +228,50 @@ export const JZB_DIFF_UNSAFE_CSS = `
 
 [data-diffs-header]:hover {
   box-shadow: none;
+}
+
+/* Pinned, the header reads as its card's top: own rounded corners and edges, over a band of pane
+   background that hides code peeking above it while Pierre's sticky window catches up during fast
+   scrolls. Unpinned, the card's clip cuts the band off. */
+[data-diffs-header],
+[data-diffs-header]:hover {
+  background-color: transparent !important;
+}
+/* Above the card's edge overlay (:host::after), whose straight sides would otherwise show past
+   the pinned header's rounded corners. */
+[data-diffs-header] {
+  z-index: 6 !important;
+}
+[data-diffs-header]::before,
+[data-diffs-header]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+[data-diffs-header]::before {
+  top: -12px;
+  height: 20px;
+  background-color: var(--background);
+}
+[data-diffs-header]::after {
+  inset-block: 0;
+  border-radius: 8px 8px 0 0;
+  background-color: ${SURFACE};
+  box-shadow:
+    inset 0 1px ${CARD_EDGE},
+    inset 1px 0 ${CARD_EDGE},
+    inset -1px 0 ${CARD_EDGE};
+}
+/* A folded file is all header. */
+[data-diffs-header]:not(:has(~ :not(svg, style))) {
+  border-bottom-color: transparent !important;
+}
+[data-diffs-header]:not(:has(~ :not(svg, style)))::after {
+  bottom: -1px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px ${CARD_EDGE};
 }
 
 [data-diffs-header] [data-title] {
@@ -220,8 +371,8 @@ export const JZB_TREE_UNSAFE_CSS = `
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
-  /* Top edge and height match the first diff card's header (CodeView paddingTop 12, header 32). */
-  [data-file-tree-search-container] { padding: 12px 2px 8px; }
+  /* Top edge and height match the first diff card's header (no CodeView top padding, header 32). */
+  [data-file-tree-search-container] { padding: 0 2px 8px; }
   [data-file-tree-search-input] {
     box-sizing: border-box;
     height: 32px;

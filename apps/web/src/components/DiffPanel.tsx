@@ -32,7 +32,10 @@ import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
-import { useFileContextMenuHandler } from "../fileContextMenu";
+import { contextMenuSourceOf } from "../contextMenuSource";
+import { type FileContextMenuTarget, useFileContextMenu } from "../fileContextMenu";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
   joinDiffFilePath,
@@ -46,6 +49,7 @@ import {
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@t3tools/client-runtime/state/revisionedQuery";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
   type DiffPanelSelection,
@@ -85,7 +89,6 @@ import {
 } from "../state/entities";
 import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "../timestampFormat";
-import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
 import { AnnotatableCodeView, type AnnotatableCodeViewHandle } from "./diffs/AnnotatableCodeView";
@@ -149,10 +152,13 @@ import {
   JZB_DIFF_UNSAFE_CSS,
 } from "./diffs/jzb/jzbDiffTheme";
 import { JzbDiffDisplayMenu } from "./diffs/jzb/JzbDiffDisplayMenu";
+import { JzbFileHeaderActions } from "./diffs/jzb/JzbFileHeaderActions";
+import { jzbReviewedPaths, useJzbReviewedFiles } from "./diffs/jzb/useJzbReviewedFiles";
 import { JzbFileTitle } from "./diffs/jzb/JzbFileTitle";
 
 type DiffThemeType = "light" | "dark";
 const AUTOMATIC_BASE_REF = "__automatic_base_ref__";
+const NARROW_DIFF_BODY_WIDTH = 576;
 const ALL_REPOSITORIES = "__all_repositories__";
 const THREAD_FOLDER = "__thread_folder__";
 const NO_GIT_REPOSITORIES: ReturnType<typeof threadChangedRepositories> = Object.freeze([]);
@@ -218,29 +224,20 @@ function DiffFileCollapseToggle({
 
 function DiffFileHeaderSuffix({
   filePath,
-  workspaceRoot,
   hasStat,
   error,
   truncated,
   onRetry,
 }: {
   filePath: string;
-  workspaceRoot: string | undefined;
   hasStat: boolean;
   error: boolean;
   truncated: boolean;
   onRetry: (path: string) => void;
 }) {
-  return (
-    <>
-      <span data-diff-copy-path className="inline-flex">
-        <DiffFilePathCopyButton filePath={filePath} workspaceRoot={workspaceRoot} />
-      </span>
-      {hasStat ? (
-        <DiffFileStatus error={error} truncated={truncated} retry={() => onRetry(filePath)} />
-      ) : null}
-    </>
-  );
+  return hasStat ? (
+    <DiffFileStatus error={error} truncated={truncated} retry={() => onRetry(filePath)} />
+  ) : null;
 }
 
 interface DiffPanelProps {
@@ -315,7 +312,8 @@ export default function DiffPanel({
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
   );
-  const onFileContextMenu = useFileContextMenuHandler(activeThread?.environmentId ?? null);
+  const fileContextMenu = useFileContextMenu(activeThread?.environmentId ?? null);
+  const { copyToClipboard } = useCopyToClipboard<void>();
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeThread?.environmentId ?? null,
     serverConfig?.availableEditors ?? [],
@@ -829,10 +827,21 @@ export default function DiffPanel({
   };
   const shownFileEntries = renderableFileEntries.filter(({ fileDiff }) => isFileShown(fileDiff));
   const shownFileKeys = shownFileEntries.map((file) => file.fileKey);
+  const { marks: reviewedMarks, setReviewed: setFileReviewedMark } = useJzbReviewedFiles(
+    activeThread?.environmentId ?? null,
+    activeCwd ?? null,
+  );
+  const reviewedPaths = jzbReviewedPaths(reviewedMarks, renderableFiles, fileStats);
+  const reviewedDiffFileKeys = renderableFileEntries.flatMap(({ fileDiff, fileKey }) =>
+    reviewedPaths.has(resolveFileDiffPath(fileDiff)) ? [fileKey] : [],
+  );
+  // Reviewed files open folded; once the session has fold choices, those win.
   const defaultCollapsedDiffFileKeys =
     !toolCallSelection && settings.diffFilesCollapsed
       ? new Set(diffFileKeys)
-      : EMPTY_COLLAPSED_DIFF_FILE_KEYS;
+      : reviewedDiffFileKeys.length > 0
+        ? new Set(reviewedDiffFileKeys)
+        : EMPTY_COLLAPSED_DIFF_FILE_KEYS;
   const storedCollapsedDiffFileKeys = useDiffPanelSessionStore((state) =>
     collapseScopeKey ? state.collapsedFileKeysByScopeKey[collapseScopeKey] : undefined,
   );
@@ -900,6 +909,13 @@ export default function DiffPanel({
   // A file another view asked to reveal (a chat diff link): retried as the diff loads until it
   // holds the file, then not again until a new request, so it does not undo what the user did since.
   const externalRevealRef = useRef<string | null>(null);
+  // A diff narrower than this would be left a sliver beside the tree, so the tree floats over it
+  // instead, starts closed and keeps its own open state; the saved preference is for wide layouts.
+  const [narrowDiffBody, setNarrowDiffBody] = useState(false);
+  const [floatingTreeOpen, setFloatingTreeOpen] = useState(false);
+  const narrowDiffBodyRef = useRef(false);
+  const treeShown = narrowDiffBody ? floatingTreeOpen : fileTreeOpen;
+  const setTreeShown = narrowDiffBody ? setFloatingTreeOpen : setFileTreeOpen;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals an externally requested file in the diff viewer, retrying as the diff DOM loads
   useEffect(() => {
     if (!selectedFilePath) {
@@ -911,7 +927,13 @@ export default function DiffPanel({
     if (revealDiffFile(selectedFilePath)) {
       externalRevealRef.current = key;
     }
-  }, [collapseScopeKey, selectedFilePath, selectedFileRevealRequestId, revealDiffFile]);
+  }, [
+    collapseScopeKey,
+    selectedFilePath,
+    selectedFileRevealRequestId,
+    revealDiffFile,
+    externalRevealRef,
+  ]);
 
   // A tracked repository's file is named from the thread's folder; on disk it belongs to the
   // repository's own folder, which may sit outside the thread's.
@@ -946,6 +968,26 @@ export default function DiffPanel({
         (repository) => repository.repositoryPath === match.section.repositoryPath,
       )?.cwd,
     };
+  };
+  const diffFileMenuTarget = (filePath: string): FileContextMenuTarget => {
+    const repositoryFile = repositoryFileTarget(filePath);
+    return repositoryFile?.cwd === undefined
+      ? {
+          environmentId: activeThread?.environmentId ?? null,
+          filePath,
+          workspaceRoot: activeCwd,
+          repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
+        }
+      : {
+          environmentId: activeThread?.environmentId ?? null,
+          filePath: repositoryFile.path,
+          workspaceRoot: repositoryFile.cwd,
+        };
+  };
+  const setDiffFileReviewed = (fileDiff: FileDiffMetadata, fileKey: string, reviewed: boolean) => {
+    const path = resolveFileDiffPath(fileDiff);
+    setFileReviewedMark(fileDiff, reviewed, fileStats.get(path));
+    setDiffFileCollapsed(fileKey, reviewed);
   };
   // Only uncommitted and branch changes end at the working tree, the one version that can be shown.
   const workingTreeImagePath = (filePath: string) => {
@@ -1119,9 +1161,6 @@ export default function DiffPanel({
     }
   };
 
-  // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
-  const narrowHeaderHidden =
-    repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
   const diffNotices = [
     ...(preview?.incomplete
       ? [
@@ -1152,13 +1191,15 @@ export default function DiffPanel({
           <Button
             type="button"
             size="xs"
-            variant={fileTreeOpen ? "secondary" : "ghost"}
-            aria-label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
-            aria-pressed={fileTreeOpen}
-            onClick={() => setFileTreeOpen(!fileTreeOpen)}
+            variant={treeShown ? "secondary" : "ghost"}
+            aria-label={treeShown ? gt`Hide file tree` : gt`Show file tree`}
+            aria-pressed={treeShown}
+            onClick={() => setTreeShown(!treeShown)}
           >
             <FolderTreeIcon />
-            <T context="diff file tree toggle">Files</T>
+            <span className="@max-[34rem]/diff-header:hidden">
+              <T context="diff file tree toggle">Files</T>
+            </span>
             <span className="text-muted-foreground tabular-nums">{diffFileKeys.length}</span>
           </Button>
         )}
@@ -1182,7 +1223,9 @@ export default function DiffPanel({
               aria-label={gt`Commits`}
             >
               <GitCommitHorizontalIcon />
-              <T>Commits</T>
+              <span className="@max-[34rem]/diff-header:hidden">
+                <T>Commits</T>
+              </span>
               {branchCommits ? (
                 <span className="text-muted-foreground tabular-nums">
                   {branchCommits.commits.length}
@@ -1611,7 +1654,7 @@ export default function DiffPanel({
           </SharedTooltipTrigger>
         ) : null}
         {codeViewFiles.length > 0 || (isGitSelection && selectedGitSource?.files?.length) ? (
-          <span className={cn("contents", narrowHeaderHidden)}>
+          <span className="contents @max-[30rem]/diff-header:hidden">
             <DiffStatLabel
               additions={diffLineStat.additions}
               deletions={diffLineStat.deletions}
@@ -1764,7 +1807,21 @@ export default function DiffPanel({
                 </InlineButton>
               </div>
             ) : lazySource || renderablePatch?.kind === "files" ? (
-              <div className="flex min-h-0 flex-1 overflow-hidden">
+              <div
+                ref={(body) => {
+                  if (!body) return;
+                  const measure = () => {
+                    const narrow = body.clientWidth < NARROW_DIFF_BODY_WIDTH;
+                    if (narrow === narrowDiffBodyRef.current) return;
+                    narrowDiffBodyRef.current = narrow;
+                    setNarrowDiffBody(narrow);
+                    setFloatingTreeOpen(false);
+                  };
+                  measure();
+                  return observeResize(body, measure);
+                }}
+                className="relative flex min-h-0 flex-1 overflow-hidden"
+              >
                 <div
                   className="min-h-0 min-w-0 flex-1"
                   onClickCapture={(event) => {
@@ -1781,21 +1838,10 @@ export default function DiffPanel({
                     const filePath = title?.textContent;
                     if (!filePath) return;
                     event.preventDefault();
-                    const repositoryFile = repositoryFileTarget(filePath);
-                    onFileContextMenu(
-                      repositoryFile?.cwd === undefined
-                        ? {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath,
-                            workspaceRoot: activeCwd,
-                            repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-                          }
-                        : {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath: repositoryFile.path,
-                            workspaceRoot: repositoryFile.cwd,
-                          },
-                      event,
+                    void fileContextMenu.show(
+                      diffFileMenuTarget(filePath),
+                      { x: event.clientX, y: event.clientY },
+                      contextMenuSourceOf(event),
                     );
                   }}
                 >
@@ -1808,6 +1854,7 @@ export default function DiffPanel({
                     codeViewKey={codeViewMountKey}
                     className={`h-full min-h-0 overflow-auto ${JZB_CODE_VIEW_CLASS}`}
                     layout={JZB_CODE_VIEW_LAYOUT}
+                    itemPaddingBottom={0}
                     files={codeViewFiles}
                     pendingFiles={pendingFiles}
                     renderCodeViewFooter={renderLoadingBoundary}
@@ -1822,7 +1869,6 @@ export default function DiffPanel({
                           <JzbFileTitle fileDiff={fileDiff} />
                           <DiffFileHeaderSuffix
                             filePath={path}
-                            workspaceRoot={activeCwd}
                             hasStat={fileStats.has(path)}
                             error={state?.error ?? false}
                             truncated={state?.truncated ?? false}
@@ -1831,23 +1877,40 @@ export default function DiffPanel({
                         </>
                       );
                     }}
-                    unsafeCSSExtra={JZB_DIFF_UNSAFE_CSS}
-                    {...(lazySource
-                      ? {
-                          unsafeCSSExtra:
-                            JZB_DIFF_UNSAFE_CSS +
-                            "[data-additions-count], [data-deletions-count] { display: none; }",
-                          renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
-                            const stat = fileStats.get(resolveFileDiffPath(fileDiff));
-                            return stat ? (
-                              <DiffStatLabel
-                                additions={stat.additions}
-                                deletions={stat.deletions}
-                              />
-                            ) : null;
-                          },
-                        }
-                      : {})}
+                    unsafeCSSExtra={
+                      lazySource
+                        ? JZB_DIFF_UNSAFE_CSS +
+                          "[data-additions-count], [data-deletions-count] { display: none; }"
+                        : JZB_DIFF_UNSAFE_CSS
+                    }
+                    renderHeaderMetadata={(fileDiff, fileKey) => {
+                      const path = resolveFileDiffPath(fileDiff);
+                      const stat = lazySource ? fileStats.get(path) : undefined;
+                      return (
+                        <span className="flex items-center">
+                          {stat ? (
+                            <DiffStatLabel additions={stat.additions} deletions={stat.deletions} />
+                          ) : null}
+                          <JzbFileHeaderActions
+                            reviewed={reviewedMarks === null ? null : reviewedPaths.has(path)}
+                            onReviewedChange={(reviewed) =>
+                              setDiffFileReviewed(fileDiff, fileKey, reviewed)
+                            }
+                            onOpenFile={() => openDiffFile(path)}
+                            onCopyPath={() =>
+                              copyToClipboard(
+                                formatFilePathForClipboard(path, activeCwd),
+                                undefined,
+                              )
+                            }
+                            hostItems={() => fileContextMenu.buildItems(diffFileMenuTarget(path))}
+                            onHostAction={(action) =>
+                              void fileContextMenu.activate(action, diffFileMenuTarget(path))
+                            }
+                          />
+                        </span>
+                      );
+                    }}
                     onFileCollapsedChange={setDiffFileCollapsed}
                     imagePreviewPath={imagePreviewPath}
                     renderImagePreview={renderImagePreview}
@@ -1880,7 +1943,7 @@ export default function DiffPanel({
                     }}
                   />
                 </div>
-                {fileTreeOpen ? (
+                {treeShown ? (
                   <FileExplorerPane
                     resizable
                     storageKey="t3code:diff-file-tree-width"
@@ -1889,13 +1952,22 @@ export default function DiffPanel({
                     side={fileTreeSide}
                     defaultWidth={280}
                     resizeLabel={gt`Resize Changes files`}
+                    className={cn(
+                      narrowDiffBody && "absolute inset-y-0 z-20 max-w-[85%] shadow-lg",
+                      narrowDiffBody &&
+                        (fileTreeSide === "left" ? "left-0 border-e border-border/60" : "right-0"),
+                    )}
                   >
                     <DiffFileTree
                       ariaLabel={gt`${{ section: reviewSectionTitle }} files`}
                       entries={fileTreeEntries}
                       selectedPath={selectedFilePath}
                       revealRequestId={selectedFileRevealRequestId}
-                      onSelectFile={revealDiffFile}
+                      onSelectFile={(path) => {
+                        revealDiffFile(path);
+                        // A floating tree steps aside once a file is picked.
+                        if (narrowDiffBody) setFloatingTreeOpen(false);
+                      }}
                       lineStats={fileTreeLineStats}
                     />
                   </FileExplorerPane>

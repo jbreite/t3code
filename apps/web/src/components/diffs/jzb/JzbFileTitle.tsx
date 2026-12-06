@@ -16,12 +16,12 @@ export function JzbFileTitle({ fileDiff }: { readonly fileDiff: FileDiffMetadata
     >
       <FileIcon aria-hidden className="order-0 size-3.5 shrink-0" style={{ color: JZB_TEXT_DIM }} />
       {slash === -1 ? null : (
-        <span className="order-2 truncate" style={{ color: JZB_TEXT_DIM }}>
+        <span className="order-2 min-w-0 truncate" style={{ color: JZB_TEXT_DIM }}>
           {path.slice(0, slash + 1)}
         </span>
       )}
       <span
-        className="order-1 shrink-0 font-medium"
+        className="order-1 max-w-[calc(100%-1.25rem)] shrink-0 truncate font-medium"
         style={{ color: JZB_FILE_NAME_COLOR[fileDiff.type] ?? JZB_FILE_NAME_COLOR.change }}
       >
         {path.slice(slash + 1)}

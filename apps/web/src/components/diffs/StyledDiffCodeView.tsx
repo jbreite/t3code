@@ -229,6 +229,8 @@ type StyledDiffCodeViewProps<LAnnotation> = (
   readonly viewerRef?: Ref<CodeViewHandle<LAnnotation, undefined>>;
   readonly unsafeCSSExtra?: string;
   readonly layout?: Partial<CodeViewLayout>;
+  /** Space under an expanded file's last line; must match the CSS that renders it. */
+  readonly itemPaddingBottom?: number;
 };
 
 export function StyledDiffCodeView<LAnnotation = undefined>({
@@ -237,6 +239,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   className,
   unsafeCSSExtra,
   layout,
+  itemPaddingBottom = 8,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
@@ -271,7 +274,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
             paddingTop: 0,
             // Include Pierre's 8px --diffs-gap-fallback in metrics or each expanded file loses a scrollable
             // row.
-            paddingBottom: 8,
+            paddingBottom: itemPaddingBottom,
           },
           layout: { paddingTop: 0, paddingBottom: 0, gap: 0, ...layout },
         }}
