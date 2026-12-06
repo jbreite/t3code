@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 
+import { JZB_CARD_EDGE, JZB_SURFACE } from "./diffs/jzb/jzbDiffTheme";
 import { Skeleton } from "./ui/skeleton";
 
 export type DiffPanelMode = "inline" | "sheet" | "sidebar" | "embedded";
@@ -14,7 +15,7 @@ function getDiffPanelHeaderRowClassName(mode: DiffPanelMode) {
     shouldUseDragRegion
       ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border px-4 wco:pr-(--workspace-native-controls-inset)"
       : // A floating bar inset like the diff cards below it (12px), as in Linear's review toolbar.
-        "mx-3 mt-3 flex h-10 min-h-10 shrink-0 items-center rounded-lg border border-border/60 bg-card px-1.5",
+        "mx-3 flex h-10 min-h-10 shrink-0 items-center rounded-lg border px-1.5 [--control-radius:9999px]",
   );
 }
 
@@ -37,7 +38,11 @@ export function DiffPanelShell(props: {
       {shouldUseDragRegion ? (
         <div className={getDiffPanelHeaderRowClassName(props.mode)}>{props.header}</div>
       ) : (
-        <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
+        <div
+          className={getDiffPanelHeaderRowClassName(props.mode)}
+          style={{ borderColor: JZB_CARD_EDGE, backgroundColor: JZB_SURFACE }}
+          data-surface-subheader
+        >
           {props.header}
         </div>
       )}

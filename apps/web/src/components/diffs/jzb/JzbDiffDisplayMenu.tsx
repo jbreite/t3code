@@ -13,6 +13,7 @@ import {
   Menu,
   MenuTrigger,
 } from "../../ui/menu";
+import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 
 type DiffLayout = "stacked" | "split";
 
@@ -32,13 +33,17 @@ export function JzbDiffDisplayMenu(props: {
   const gt = useGT();
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button type="button" size="icon-sm" variant="ghost" />}
-        aria-label={gt`Display options`}
-        title={gt`Display options`}
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={<Button type="button" size="icon-sm" variant="ghost-muted" />}
+            aria-label={gt`Display options`}
+          />
+        }
+        label={gt`Display options`}
       >
         <SlidersHorizontalIcon className="size-3.5" />
-      </MenuTrigger>
+      </SharedTooltipTrigger>
       <MenuPopup align="end" className="min-w-52">
         <MenuGroup>
           <MenuGroupLabel>

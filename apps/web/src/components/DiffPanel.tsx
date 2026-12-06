@@ -1669,7 +1669,7 @@ export default function DiffPanel({
               <Button
                 type="button"
                 size="icon-sm"
-                variant="ghost"
+                variant="ghost-muted"
                 aria-label={isRefreshingDiff ? gt`Refreshing diff` : gt`Refresh diff`}
                 onClick={refreshDiffFromUserAction}
               />
@@ -1685,7 +1685,7 @@ export default function DiffPanel({
               <Button
                 type="button"
                 size="icon-sm"
-                variant="ghost"
+                variant="ghost-muted"
                 aria-label={allDiffFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
                 onClick={toggleDiffFileCollapse}
               />

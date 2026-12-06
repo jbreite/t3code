@@ -3,7 +3,6 @@ import { T, useGT } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 
 import { Button } from "../../ui/button";
-import { CheckboxMark } from "../../ui/checkbox";
 import {
   Menu,
   MenuItem,
@@ -41,6 +40,33 @@ function HostMenuItem<T extends string>({
   );
 }
 
+/* JZB UI's checkbox: the check draws itself in when marked. A transition, not an animation, so
+   headers the virtualizer remounts show their state without replaying it. */
+function ReviewedMark({ checked }: { readonly checked: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-checked={checked || undefined}
+      className="group/mark flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/20 transition-colors duration-150 ease-out data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground"
+    >
+      <svg
+        className="size-3 text-current"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="3"
+        viewBox="0 0 24 24"
+      >
+        <path
+          d="M5.252 12.7 10.2 18.63 18.748 5.37"
+          className="opacity-0 transition-[stroke-dashoffset,opacity] duration-220 ease-out [stroke-dasharray:24] [stroke-dashoffset:-24] group-data-checked/mark:opacity-100 group-data-checked/mark:[stroke-dashoffset:0] motion-reduce:transition-opacity"
+        />
+      </svg>
+    </span>
+  );
+}
+
 /* Buttons, not labels: the diff header toggles its file on any click that is not a button. */
 export function JzbFileHeaderActions<A extends string>({
   reviewed,
@@ -60,7 +86,7 @@ export function JzbFileHeaderActions<A extends string>({
 }) {
   const gt = useGT();
   return (
-    <span className="ms-2 flex shrink-0 items-center gap-0.5">
+    <span className="ms-2 flex shrink-0 items-center gap-0.5 [--control-radius:9999px]">
       {reviewed === null ? null : (
         <Button
           type="button"
@@ -74,7 +100,7 @@ export function JzbFileHeaderActions<A extends string>({
             onReviewedChange(!reviewed);
           }}
         >
-          <CheckboxMark checked={reviewed} />
+          <ReviewedMark checked={reviewed} />
           <span aria-hidden className="@max-[26rem]:hidden">
             <T context="diff file marked as reviewed">Reviewed</T>
           </span>
@@ -82,7 +108,7 @@ export function JzbFileHeaderActions<A extends string>({
       )}
       <Menu>
         <MenuTrigger
-          render={<Button type="button" size="icon-xs" variant="ghost" />}
+          render={<Button type="button" size="icon-xs" variant="ghost-muted" />}
           aria-label={gt`File actions`}
           onClick={(event) => event.stopPropagation()}
         >

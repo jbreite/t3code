@@ -10,6 +10,8 @@ const TEXT_DIM = "light-dark(lch(46 1.4 272), lch(63.3 1.4 272))";
 const LINE_NUMBER = "light-dark(lch(68 1.2 272), lch(37 1.2 272))";
 const HOVER = "light-dark(lch(96.4 0.8 272), lch(12 0.9 272))";
 const CARD_EDGE = "light-dark(lch(87 1.5 272), lch(16 1 272))";
+const CONTROL = "light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 6%))";
+const CONTROL_BORDER = "light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 20%))";
 const ADDITION = "light-dark(lch(94.5 12 149), lch(20.5 17.2 148.7))";
 const ADDITION_EMPHASIS = "light-dark(lch(88 26 149), lch(28 26 148.7))";
 const ADDITION_BAR = "light-dark(lch(58 62 142), lch(70 70 142))";
@@ -20,6 +22,8 @@ const COUNT_ADDED = "light-dark(lch(48 62 142), lch(80 80 142))";
 const COUNT_DELETED = "light-dark(lch(50 68 29), lch(65.2 73 29))";
 
 export const JZB_TEXT_DIM = TEXT_DIM;
+export const JZB_SURFACE = SURFACE;
+export const JZB_CARD_EDGE = CARD_EDGE;
 
 export const JZB_FILE_NAME_COLOR: Partial<Record<string, string>> = {
   change: TEXT,
@@ -31,7 +35,10 @@ export const JZB_FILE_NAME_COLOR: Partial<Record<string, string>> = {
    vertical placement, so spacing goes through its layout, never CSS margins. No top padding: the
    first card starts where pinned headers stick, 12px under the bar. */
 export const JZB_CODE_VIEW_LAYOUT = { paddingTop: 0, paddingBottom: 12, gap: 12 } as const;
-export const JZB_CODE_VIEW_CLASS = "px-3";
+/* The scrollbar lane is always reserved and taken out of the right padding, so cards end where
+   the toolbar above them does whether or not the list scrolls. */
+export const JZB_CODE_VIEW_CLASS =
+  "ps-3 pe-[calc(12px-var(--app-scrollbar-width))] [scrollbar-gutter:stable]";
 
 export const JZB_DIFF_OPTIONS = {
   diffIndicators: "bars",
@@ -352,7 +359,7 @@ export const JZB_TREE_UNSAFE_CSS = `
     --trees-git-renamed-color-override: ${TEXT};
     --trees-git-lane-width-override: 0px;
     --trees-indent-guide-bg-override: ${CARD_EDGE};
-    --trees-search-bg-override: transparent;
+    --trees-search-bg-override: ${SURFACE};
     --trees-border-color-override: ${CARD_EDGE};
     --trees-border-radius-override: 6px;
   }
@@ -371,14 +378,27 @@ export const JZB_TREE_UNSAFE_CSS = `
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
-  /* Top edge and height match the first diff card's header (no CodeView top padding, header 32). */
+  /* Top edge matches the first diff card's (no CodeView top padding). */
   [data-file-tree-search-container] { padding: 0 2px 8px; }
+  /* JZB UI's field: a quiet fill, a faint edge on hover, and a soft accent ring on focus. */
   [data-file-tree-search-input] {
     box-sizing: border-box;
-    height: 32px;
+    height: 28px;
     margin-block: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
     padding-inline-start: 30px;
-    background: ${FILTER_ICON} 10px center / 14px no-repeat;
+    background: ${FILTER_ICON} 10px center / 14px no-repeat, ${CONTROL};
+    transition: border-color 100ms, box-shadow 100ms;
+  }
+  [data-file-tree-search-input]:hover { border-color: ${CONTROL_BORDER}; }
+  [data-file-tree-search-input]:focus-visible,
+  [data-file-tree-search-input][data-file-tree-search-input-fake-focus='true'] {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent);
+    background: ${FILTER_ICON} 10px center / 14px no-repeat, transparent;
+    transition: none;
   }
   /* Folders read folder glyph, name, then a small caret: the chevron moves after the name. */
   button[data-item-type='folder'] { color: ${TEXT_DIM}; }
