@@ -6,6 +6,7 @@ import {
   withPullRequestDiffFold,
   type FileDiffFoldChoices,
 } from "@t3tools/client-runtime/pull-request-diff-fold";
+import { jzbFileTreeLineStats } from "../diffs/jzb/jzbFileTreeLineStats";
 import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
@@ -836,6 +837,7 @@ function PullRequestCodeTab({
     ),
   );
   const fileTreeEntries = diffFileTreeEntries(files);
+  const fileTreeLineStats = jzbFileTreeLineStats(files, new Map());
   const threadsByPath = reviewThreadsByPath(detail.reviewThreads);
   // File membership does not guarantee a rendered hunk for the thread.
   const placedThreadIds = (() => {
@@ -2128,6 +2130,7 @@ function PullRequestCodeTab({
                 },
               )} #${{ number: detail.number }} files`}
               entries={fileTreeEntries}
+              lineStats={fileTreeLineStats}
               onSelectFile={revealFile}
               footer={
                 nextCursor === null ? null : (

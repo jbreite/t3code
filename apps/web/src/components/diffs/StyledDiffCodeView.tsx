@@ -2,6 +2,7 @@
 import {
   CodeView,
   type CodeViewHandle,
+  type CodeViewLayout,
   type CodeViewProps,
   type ControlledCodeViewProps,
   type UncontrolledCodeViewProps,
@@ -227,6 +228,7 @@ type StyledDiffCodeViewProps<LAnnotation> = (
   readonly options?: StyledDiffCodeViewOptions<LAnnotation>;
   readonly viewerRef?: Ref<CodeViewHandle<LAnnotation, undefined>>;
   readonly unsafeCSSExtra?: string;
+  readonly layout?: Partial<CodeViewLayout>;
 };
 
 export function StyledDiffCodeView<LAnnotation = undefined>({
@@ -234,6 +236,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   viewerRef,
   className,
   unsafeCSSExtra,
+  layout,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
@@ -270,7 +273,7 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
             // row.
             paddingBottom: 8,
           },
-          layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+          layout: { paddingTop: 0, paddingBottom: 0, gap: 0, ...layout },
         }}
       />
     </DiffWorkerPoolProvider>

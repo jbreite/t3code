@@ -11,6 +11,7 @@ const MAX_WIDTH = 560;
 const FILE_CONTENT_MIN_WIDTH = 256;
 
 /** A persisted, resizable file-tree column; fills the row when resizing is disabled.
+ * `side` places it at the start or end of its row; the resize handle sits on the inner edge.
  * Callers can retain a responsive initial width via defaultWidthFraction (a fraction of the row),
  * and use a separate saved width, minimum and resize label. A chosen width overrides the default.
  */
@@ -22,6 +23,7 @@ export function FileExplorerPane({
   defaultWidthFraction,
   minWidth = MIN_WIDTH,
   resizeLabel,
+  side = "right",
 }: {
   resizable: boolean;
   children: ReactNode;
@@ -30,6 +32,7 @@ export function FileExplorerPane({
   defaultWidthFraction?: number;
   minWidth?: number;
   resizeLabel?: string;
+  side?: "left" | "right";
 }) {
   const gt = useGT();
   const [maxWidth, setMaxWidth] = useState(MAX_WIDTH);
@@ -39,8 +42,11 @@ export function FileExplorerPane({
     defaultWidth: responsiveDefaultWidth,
     minWidth,
     maxWidth,
-    edge: "left",
+    edge: side === "left" ? "right" : "left",
   });
+  // Arrow keys move the handle; growing the pane means moving it away from the pane's own side.
+  const grow = side === "left" ? "ArrowRight" : "ArrowLeft";
+  const shrink = side === "left" ? "ArrowLeft" : "ArrowRight";
 
   return (
     <aside
@@ -66,7 +72,11 @@ export function FileExplorerPane({
       aria-label={gt`File explorer`}
       className={cn(
         "relative flex min-h-0 min-w-0 shrink-0 bg-background",
-        resizable ? "border-l border-border/60" : "flex-1",
+        resizable
+          ? side === "left"
+            ? "order-first ps-2.5"
+            : "border-l border-border/60"
+          : "flex-1",
       )}
       style={
         resizable
@@ -81,6 +91,7 @@ export function FileExplorerPane({
         <RightPanelResizeHandle
           handlers={handlers}
           label={resizeLabel ?? gt`Resize file explorer`}
+          {...(side === "left" ? { className: "right-0 left-auto" } : {})}
           tabIndex={0}
           aria-valuenow={width}
           aria-valuemin={minWidth}
@@ -89,10 +100,10 @@ export function FileExplorerPane({
             if (event.altKey || event.ctrlKey || event.metaKey) return;
             let nextWidth: number;
             switch (event.key) {
-              case "ArrowLeft":
+              case grow:
                 nextWidth = width + 16;
                 break;
-              case "ArrowRight":
+              case shrink:
                 nextWidth = width - 16;
                 break;
               case "Home":

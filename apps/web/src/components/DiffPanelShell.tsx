@@ -11,10 +11,10 @@ function getDiffPanelHeaderRowClassName(mode: DiffPanelMode) {
   const shouldUseDragRegion = isElectron && mode !== "sheet" && mode !== "embedded";
   return cn(
     "@container/diff-header flex items-center justify-between gap-2",
-    mode === "embedded" ? "px-2" : "px-4",
     shouldUseDragRegion
-      ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border wco:pr-(--workspace-native-controls-inset)"
-      : "flex h-10 min-h-10 shrink-0 items-center border-b border-border/60 bg-background in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent",
+      ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border px-4 wco:pr-(--workspace-native-controls-inset)"
+      : // A floating bar inset like the diff cards below it (12px), as in Linear's review toolbar.
+        "mx-3 mt-3 flex h-10 min-h-10 shrink-0 items-center rounded-lg border border-border/60 bg-card px-1.5",
   );
 }
 
