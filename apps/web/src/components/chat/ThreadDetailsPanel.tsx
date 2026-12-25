@@ -14,6 +14,7 @@ import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { ThreadAgentLinks } from "../agents/ThreadAgentLinks";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -360,6 +361,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
+            {density === "full" ? (
+              <ThreadAgentLinks
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                isDraft={props.draftId !== undefined}
+              />
+            ) : null}
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 
