@@ -163,6 +163,7 @@
     "./state/device": "./src/state/device.ts",
     "./state/deviceHubAccess": "./src/state/deviceHubAccess.ts",
     "./state/previewTunnel": "./src/state/previewTunnel.ts",
+    "./state/agents": "./src/state/agents.ts",
     "./state/peerLinks": "./src/state/peerLinks.ts",
     "./state/environmentHttpAuth": "./src/state/environmentHttpAuth.ts",
     "./state/connectMcpApproval": "./src/state/connectMcpApproval.ts",

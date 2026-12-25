@@ -118,6 +118,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { SidebarAgents } from "./agents/SidebarAgents";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   pickableProjectGroups,
@@ -3878,6 +3879,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {showRecentSearches || isSearchingThreads ? null : <SidebarAgents />}
         <SidebarGroup className="flex-1" role="presentation">
           {showRecentSearches ? (
             <>

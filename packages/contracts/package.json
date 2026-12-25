@@ -37,6 +37,7 @@
     "./git": "./src/git.ts",
     "./guestShare": "./src/guestShare.ts",
     "./guestStream": "./src/guestStream.ts",
+    "./agentGraph": "./src/agentGraph.ts",
     "./homeWidget": "./src/homeWidget.ts",
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",

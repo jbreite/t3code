@@ -114,6 +114,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
+import { AgentHooks } from "../agentGraph/AgentHooks.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -489,6 +490,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const launches = yield* DelegateLaunches.DelegateLaunches;
+    const agentHooks = yield* AgentHooks;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -2117,7 +2119,21 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      const previouslyToldAt = projection.runs.findLast(
+        (previous) =>
+          previous.ordinal < run.ordinal &&
+          previous.startedAt !== null &&
+          previous.providerThreadId === run.providerThreadId &&
+          !compactionMessageIds().has(previous.userMessageId),
+      )?.startedAt;
+      const agentContext = compactionMessageIds().has(run.userMessageId)
+        ? ""
+        : yield* agentHooks.turnContext({
+            threadId,
+            lastToldAt: previouslyToldAt ? DateTime.formatIso(previouslyToldAt) : null,
+          });
       const turnContext = [
+        agentContext,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE

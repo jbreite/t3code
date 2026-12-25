@@ -361,6 +361,9 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  reason: Schema.optional(Schema.String).annotate({
+    description: "One line for the user: what in this thread led to the new one.",
+  }),
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -571,6 +574,9 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   runLimit: Schema.optional(clampedPositiveInt(50)).annotate({ description: "Max 50." }),
   maxCharsPerItem: Schema.optional(clampedPositiveInt(20_000)).annotate({
     description: "Max 20000.",
+  }),
+  reason: Schema.optional(Schema.String).annotate({
+    description: "One line for the user: what your thread takes from this one.",
   }),
 });
 export type OrchestratorMcpThreadReadInput = typeof OrchestratorMcpThreadReadInput.Type;
