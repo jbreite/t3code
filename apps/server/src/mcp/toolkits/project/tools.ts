@@ -1,5 +1,6 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
+  AgentId,
   GitRefName,
   NonBlankString,
   NonNegativeInt,
@@ -234,6 +235,14 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+    agentId: Schema.optional(
+      AgentId.annotate({ description: "The user's agent that owns this work. Default: yours." }),
+    ),
+    reason: Schema.optional(
+      Schema.String.annotate({
+        description: "One line for the user: what in this thread led to the new one.",
+      }),
+    ),
     notifyOnCompletion: Schema.optional(
       Schema.Boolean.annotate({
         description:

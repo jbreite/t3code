@@ -1,4 +1,17 @@
 import {
+  Agent,
+  AgentAssignThreadInput,
+  AgentConnectInput,
+  AgentDeleteInput,
+  AgentDisconnectInput,
+  AgentGraphError,
+  AgentListInput,
+  AgentListResult,
+  AgentSaveInput,
+  AgentThreadLinksInput,
+  AgentThreadLinksResult,
+} from "./agentGraph.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -721,6 +734,13 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  agentsSubscribe: "agents.subscribe",
+  agentsSave: "agents.save",
+  agentsDelete: "agents.delete",
+  agentsAssignThread: "agents.assignThread",
+  agentsSubscribeThreadLinks: "agents.subscribeThreadLinks",
+  agentsConnect: "agents.connect",
+  agentsDisconnect: "agents.disconnect",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2717,6 +2737,46 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsAgentsSubscribeRpc = Rpc.make(WS_METHODS.agentsSubscribe, {
+  payload: AgentListInput,
+  success: AgentListResult,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsAgentsSaveRpc = Rpc.make(WS_METHODS.agentsSave, {
+  payload: AgentSaveInput,
+  success: Agent,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentsDeleteRpc = Rpc.make(WS_METHODS.agentsDelete, {
+  payload: AgentDeleteInput,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentsAssignThreadRpc = Rpc.make(WS_METHODS.agentsAssignThread, {
+  payload: AgentAssignThreadInput,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentsSubscribeThreadLinksRpc = Rpc.make(WS_METHODS.agentsSubscribeThreadLinks, {
+  payload: AgentThreadLinksInput,
+  success: AgentThreadLinksResult,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsAgentsConnectRpc = Rpc.make(WS_METHODS.agentsConnect, {
+  payload: AgentConnectInput,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentsDisconnectRpc = Rpc.make(WS_METHODS.agentsDisconnect, {
+  payload: AgentDisconnectInput,
+  error: Schema.Union([AgentGraphError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2898,6 +2958,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsAgentsSubscribeRpc,
+  WsAgentsSaveRpc,
+  WsAgentsDeleteRpc,
+  WsAgentsAssignThreadRpc,
+  WsAgentsSubscribeThreadLinksRpc,
+  WsAgentsConnectRpc,
+  WsAgentsDisconnectRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

@@ -56,6 +56,7 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import { AgentHooks } from "../../../agentGraph/AgentHooks.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
@@ -673,6 +674,22 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
+      const agentHooks = yield* AgentHooks;
+      if (input.agentId !== undefined && !(yield* agentHooks.hasAgent(input.agentId))) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `No agent has id ${input.agentId}. No thread was created. Use an agentId from your agent context, or omit it.`,
+        });
+      }
+      // Before the launch, so the new thread's first turn already knows its agent.
+      if (caller !== undefined && !replaying) {
+        yield* agentHooks.started({
+          from: caller.id,
+          to: threadId,
+          reason: input.reason,
+          agentId: input.agentId,
+        });
+      }
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
