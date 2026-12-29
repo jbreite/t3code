@@ -76,6 +76,8 @@
     "./secretRequest": "./src/secretRequest.ts",
     "./server": "./src/server.ts",
     "./settings": "./src/settings.ts",
+    "./letItRide": "./src/letItRide.ts",
+    "./decisionModel": "./src/decisionModel.ts",
     "./settingsSecretValue": "./src/settingsSecretValue.ts",
     "./sourceControl": "./src/sourceControl.ts",
     "./speech": "./src/speech.ts",
