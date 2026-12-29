@@ -417,6 +417,12 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
+import {
+  LetItRideSendButton,
+  LetItRideToggle,
+  letItRideBannerItem,
+  useLetItRide,
+} from "./LetItRide";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -3003,6 +3009,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       staysInThread: followsUp && (isFollowUpDraft(composerDraftTarget) || threadOwesWork()),
     };
   };
+  // Escape dismisses the suggestion so Tab moves focus again.
+  const {
+    suggestion: promptSuggestion,
+    runId: promptSuggestionRunId,
+    dismiss: dismissPromptSuggestion,
+  } = usePromptSuggestion(environmentId, activeThread, activeThreadRuns);
+  // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
+  const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  // Offered only where the default placeholder would show, so it never hides a pending question.
+  const offeredPromptSuggestion =
+    phase !== "running" &&
+    !isSendBusy &&
+    !freshSessionArmed &&
+    !voiceInputActive &&
+    composerContextRecords.size === 0 &&
+    !isComposerApprovalState &&
+    !activePendingProgress &&
+    !projectSelectionRequired &&
+    !showProviderUnavailable
+      ? promptSuggestion
+      : null;
+  const letItRide = useLetItRide({
+    threadRef: routeThreadRef,
+    runId: promptSuggestionRunId,
+    suggestion: offeredPromptSuggestion,
+    draftHasContent,
+  });
+
   const submitComposer = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -3013,6 +3047,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
+      readonly riding?: boolean;
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
@@ -3150,9 +3185,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onResume();
       return true;
     }
+    const promptAtSend = promptRef.current;
     const submission = submitComposerDraft({
       resolve: m,
-      prompt: promptRef.current,
+      prompt: promptAtSend,
       submissionTarget,
       event,
       onSend: (sendEvent) => {
@@ -3173,6 +3209,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
+    if (submissionTarget === "provider-turn") {
+      letItRide.onSent(promptAtSend, options?.riding === true);
+    }
     onTypingGuardSend();
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
@@ -3309,27 +3348,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
-  // Escape dismisses the suggestion so Tab moves focus again.
-  const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
-    environmentId,
-    activeThread,
-    activeThreadRuns,
-  );
-  // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
-  const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
-  // Offered only where the default placeholder would show, so it never hides a pending question.
-  const offeredPromptSuggestion =
-    phase !== "running" &&
-    !isSendBusy &&
-    !freshSessionArmed &&
-    !voiceInputActive &&
-    composerContextRecords.size === 0 &&
-    !isComposerApprovalState &&
-    !activePendingProgress &&
-    !projectSelectionRequired &&
-    !showProviderUnavailable
-      ? promptSuggestion
-      : null;
+  const sendRidingSuggestion = () => {
+    const accepted = promptSuggestionToAccept(offeredPromptSuggestion, promptRef.current);
+    // Queued messages and background work bring their own next turn.
+    if (accepted === null || threadOwesWork()) {
+      letItRide.hold();
+      return;
+    }
+    if (
+      !applyPromptReplacement(0, 0, accepted, { focusEditorAfterReplace: false }) ||
+      !submitComposer(undefined, undefined, undefined, { riding: true })
+    ) {
+      letItRide.hold();
+    }
+  };
 
   const canRecallPromptHistory = useStableCallback(
     (targetKey: string, edge: "start" | "end") =>
@@ -3601,12 +3633,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const rideBannerItem = letItRideBannerItem(letItRide, m);
+  const rideBannerItems = rideBannerItem === null ? [] : [rideBannerItem];
+  const rideCounting = letItRide.status.kind === "counting";
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...rideBannerItems]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
+          ...rideBannerItems,
           {
             id: "managed-runtime-mode",
             variant: "warning",
@@ -5117,6 +5153,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         // Zero height, so the composer and its banners keep their place under the floating meter.
         <div className="relative">{dictationPill}</div>
       )}
+      {letItRide.setup}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
@@ -5572,7 +5609,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     hideCompactToggle={false}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+                    sendCountdown={
+                      rideCounting ? (
+                        <LetItRideSendButton
+                          key={promptSuggestionRunId}
+                          onSend={sendRidingSuggestion}
+                        />
+                      ) : null
+                    }
                   >
+                    {letItRide.riding || (letItRide.offered && offeredPromptSuggestion !== null) ? (
+                      <LetItRideToggle
+                        riding={letItRide.riding}
+                        paused={rideBannerItem !== null}
+                        sent={letItRide.sent}
+                        onClick={letItRide.riding ? letItRide.end : letItRide.begin}
+                      />
+                    ) : null}
                     {speechControls}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}

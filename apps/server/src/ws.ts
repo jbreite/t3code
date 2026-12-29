@@ -351,6 +351,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
+import * as DecisionModel from "./decision/DecisionModel.ts";
+import * as LetItRide from "./decision/LetItRide.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -3538,6 +3540,8 @@ const layerWsRpc = (
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const textGenerators = yield* TextGenerators.TextGenerators;
+        const letItRide = yield* LetItRide.LetItRide;
+        const decisionModel = yield* DecisionModel.DecisionModel;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
         const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
@@ -4454,6 +4458,9 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
+          [WS_METHODS.serverAskLetItRide]: (input) => letItRide.ask(input),
+          [WS_METHODS.serverGetDecisionModel]: (_input) => decisionModel.status,
+          [WS_METHODS.serverSetDecisionModel]: (input) => decisionModel.set(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
@@ -5319,6 +5326,7 @@ export const layer = Layer.unwrap(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
               Layer.provide(OtlpEndpointCheck.layer),
+              Layer.provide(LetItRide.layer.pipe(Layer.provideMerge(DecisionModel.layer))),
               Layer.provide(
                 Layer.succeed(
                   PullRequestReviewGuideService.PullRequestReviewGuideService,

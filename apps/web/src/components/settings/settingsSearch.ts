@@ -1179,6 +1179,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "let-it-ride",
+    title: msg("Let it ride"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("decision model jev typesafe key auto send suggested prompt autopilot gateway"),
+    ],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",

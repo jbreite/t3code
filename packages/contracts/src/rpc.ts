@@ -461,6 +461,8 @@ import {
   ListTextGeneratorModelsResult,
   TextGeneratorError,
 } from "./settings.ts";
+import { DecisionModelError, DecisionModelStatus, SetDecisionModelInput } from "./decisionModel.ts";
+import { LetItRideAskInput, LetItRideError, LetItRideVerdict } from "./letItRide.ts";
 import {
   WorkflowAnswerInput,
   WorkflowRequestError,
@@ -703,6 +705,9 @@ export const WS_METHODS = {
   serverSetTelemetryTier: "server.setTelemetryTier",
   serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
+  serverAskLetItRide: "server.askLetItRide",
+  serverGetDecisionModel: "server.getDecisionModel",
+  serverSetDecisionModel: "server.setDecisionModel",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1354,6 +1359,24 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerAskLetItRideRpc = Rpc.make(WS_METHODS.serverAskLetItRide, {
+  payload: LetItRideAskInput,
+  success: LetItRideVerdict,
+  error: Schema.Union([LetItRideError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetDecisionModelRpc = Rpc.make(WS_METHODS.serverGetDecisionModel, {
+  payload: Schema.Struct({}),
+  success: DecisionModelStatus,
+  error: Schema.Union([DecisionModelError, EnvironmentAuthorizationError]),
+});
+
+const WsServerSetDecisionModelRpc = Rpc.make(WS_METHODS.serverSetDecisionModel, {
+  payload: SetDecisionModelInput,
+  success: DecisionModelStatus,
+  error: Schema.Union([DecisionModelError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -2883,6 +2906,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSetTelemetryTierRpc,
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsServerAskLetItRideRpc,
+  WsServerGetDecisionModelRpc,
+  WsServerSetDecisionModelRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
