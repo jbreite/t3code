@@ -196,9 +196,8 @@ export function DecisionModelDialog({
             </div>
             <p className="text-muted-foreground text-xs">
               <T>
-                Each decision sends the agent's last message and your recent replies in the same
-                project to <Var>{DECISION_GATEWAY_NAMES[gateway]}</Var> and TypeSafe, which makes
-                Jev.
+                Each decision sends parts of this thread and your recent replies in the same project
+                to <Var>{DECISION_GATEWAY_NAMES[gateway]}</Var> and TypeSafe, which makes Jev.
               </T>
             </p>
             {!canEdit && (

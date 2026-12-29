@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type LetItRideAskInput,
   LetItRideError,
@@ -186,11 +186,27 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const model = yield* DecisionModel.DecisionModel;
 
-  const lastAgentMessage = (threadId: ThreadId) =>
+  // Rewound turns and queued messages that never ran keep their rows, but nobody acts on them.
+  const stillInThread = (item: "items" | "said" | "sent") => sql`
+    NOT EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_runs AS runs
+      WHERE runs.run_id = ${sql(item)}.run_id AND runs.thread_id = ${sql(item)}.thread_id
+        AND (
+          runs.status = 'rolled_back'
+          OR (
+            runs.status IN ('queued', 'cancelled')
+            AND json_extract(runs.payload_json, '$.startedAt') IS NULL
+          )
+        )
+    )
+  `;
+
+  const lastAgentMessage = (threadId: ThreadId, runId: RunId) =>
     sql<{ readonly text: string | null }>`
       SELECT substr(json_extract(payload_json, '$.text'), ${-AGENT_CHARS}) AS text
-      FROM orchestration_v2_projection_turn_items
-      WHERE thread_id = ${threadId} AND type = 'assistant_message'
+      FROM orchestration_v2_projection_turn_items AS items
+      WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'assistant_message'
+        AND ${stillInThread("items")}
       ORDER BY ordinal DESC LIMIT 1
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -200,8 +216,9 @@ const make = Effect.gen(function* () {
   const threadMessages = (threadId: ThreadId) =>
     sql<{ readonly text: string }>`
       SELECT substr(json_extract(payload_json, '$.text'), 1, ${ASKED_CHARS}) AS text
-      FROM orchestration_v2_projection_turn_items
+      FROM orchestration_v2_projection_turn_items AS items
       WHERE thread_id = ${threadId} AND type = 'user_message'
+        AND ${stillInThread("items")}
         AND json_extract(payload_json, '$.text') NOT LIKE '/%'
       ORDER BY ordinal
     `.pipe(
@@ -225,7 +242,7 @@ const make = Effect.gen(function* () {
           SELECT substr(json_extract(said.payload_json, '$.text'), ${-PAST_AGENT_CHARS})
           FROM orchestration_v2_projection_turn_items AS said
           WHERE said.thread_id = sent.thread_id AND said.type = 'assistant_message'
-            AND said.ordinal < sent.ordinal
+            AND said.ordinal < sent.ordinal AND ${stillInThread("said")}
           ORDER BY said.ordinal DESC LIMIT 1
         ) AS agent_said
       FROM recent
@@ -234,12 +251,13 @@ const make = Effect.gen(function* () {
       WHERE json_extract(sent.payload_json, '$.createdBy') = 'user'
         AND json_extract(sent.payload_json, '$.creationSource') IN ('web', 'mobile')
         AND json_extract(sent.payload_json, '$.text') NOT LIKE '/%'
+        AND ${stillInThread("sent")}
       ORDER BY sent.updated_at DESC LIMIT ${PAST_REPLIES}
     `.pipe(NodeSqliteClient.readOnly);
 
   const ask = Effect.fn("LetItRide.ask")(function* (input: LetItRideAskInput) {
     const [agentSaid, messages, replies] = yield* Effect.all([
-      lastAgentMessage(input.threadId),
+      lastAgentMessage(input.threadId, input.runId),
       threadMessages(input.threadId),
       pastReplies(input.threadId),
     ]).pipe(
@@ -248,6 +266,12 @@ const make = Effect.gen(function* () {
         () => new LetItRideError({ reason: "failed", detail: "Couldn't read this thread." }),
       ),
     );
+    if (agentSaid === "") {
+      return yield* new LetItRideError({
+        reason: "failed",
+        detail: "Couldn't find the agent's last message.",
+      });
+    }
     // A ride's own messages say nothing about the person's habits or what they want done.
     const automatic = new Set(
       input.decisions.filter((decision) => decision.auto).map((decision) => decision.sent.trim()),

@@ -1,13 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const LET_IT_RIDE_MAX_DECISIONS = 50;
+export const LET_IT_RIDE_MAX_DECISION_CHARS = 500;
+const DecisionText = Schema.String.check(Schema.isMaxLength(LET_IT_RIDE_MAX_DECISION_CHARS));
 
 /** What a ride sent when a suggestion was on offer: the suggestion itself, or the person's own words. */
 export const LetItRideDecision = Schema.Struct({
-  suggestion: Schema.String,
-  sent: Schema.String,
+  suggestion: DecisionText,
+  sent: DecisionText,
   /** The countdown sent it, so it shows nothing about the person. */
   auto: Schema.Boolean,
 });
@@ -15,7 +17,9 @@ export type LetItRideDecision = typeof LetItRideDecision.Type;
 
 export const LetItRideAskInput = Schema.Struct({
   threadId: ThreadId,
-  suggestion: TrimmedNonEmptyString,
+  /** The run that ended with this suggestion. The same words after another run are a new question. */
+  runId: RunId,
+  suggestion: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
   decisions: Schema.Array(LetItRideDecision).check(Schema.isMaxLength(LET_IT_RIDE_MAX_DECISIONS)),
 });
 export type LetItRideAskInput = typeof LetItRideAskInput.Type;

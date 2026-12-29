@@ -3032,6 +3032,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null;
   const letItRide = useLetItRide({
     threadRef: routeThreadRef,
+    projectId: activeProjectId,
     runId: promptSuggestionRunId,
     suggestion: offeredPromptSuggestion,
     draftHasContent,
@@ -3209,7 +3210,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
-    if (submissionTarget === "provider-turn") {
+    // Enter in an empty composer gets this far too, but sends nothing.
+    if (submissionTarget === "provider-turn" && (draftHasContent || promptAtSend.trim() !== "")) {
       letItRide.onSent(promptAtSend, options?.riding === true);
     }
     onTypingGuardSend();
@@ -3635,7 +3637,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : [];
   const rideBannerItem = letItRideBannerItem(letItRide, m);
   const rideBannerItems = rideBannerItem === null ? [] : [rideBannerItem];
-  const rideCounting = letItRide.status.kind === "counting";
+  const rideCounting = letItRide.status.kind === "counting" && !submissionBlocked;
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
       ? [...props.bannerItems, ...replyBannerItems, ...rideBannerItems]

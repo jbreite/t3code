@@ -8270,7 +8270,7 @@
   "b260ffb1d2606fd4": "AI Gateway name",
   "775539ffb2b9ccc8": "Its policies can cap monthly spending and block every model except typesafe/jev.",
   "edb3b19752142d6e": "Use “Create token for this gateway” in that gateway's settings. A broader token can spend outside its cap.",
-  "5327c1bbda324fa6": ["Each decision sends the agent's last message and your recent replies in the same project to ", { "i": 1, "v": "v" }, " and TypeSafe, which makes Jev."],
+  "506b4869e2e548d0": ["Each decision sends parts of this thread and your recent replies in the same project to ", { "i": 1, "v": "v" }, " and TypeSafe, which makes Jev."],
   "b8ca03b051a800ad": "You don't have permission to change this environment's settings.",
   "2f712bd044f73b7d": "Kontrollerar miljöer…",
   "3da1c6c4ef6f1238": [["failed"], " av ", ["total"], " misslyckades"],
