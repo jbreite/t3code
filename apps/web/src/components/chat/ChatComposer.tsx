@@ -559,6 +559,8 @@ export interface ChatComposerProps {
   phase: SessionPhase;
   canInterrupt: boolean;
   isSendBusy: boolean;
+  /** A message left the composer, and the server has yet to show it. */
+  messageUnsent: boolean;
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
@@ -791,6 +793,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase,
     canInterrupt,
     isSendBusy,
+    messageUnsent,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -3072,8 +3075,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadRef: routeThreadRef,
     runId: promptSuggestionRunId,
     suggestion: offeredPromptSuggestion,
+    canOperate: canOperateThread,
     takenOver:
       draftHasContent ||
+      messageUnsent ||
       voiceInputActive ||
       freshSessionArmed ||
       composerContextRecords.size > 0 ||

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
 import { decisionModelEnvironment } from "../../state/decisionModel";
+import { useEnvironmentConnection } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DecisionModelDialog } from "../settings/DecisionModelDialog";
@@ -28,12 +29,14 @@ export function useLetItRide(input: {
   readonly threadRef: ScopedThreadRef;
   readonly runId: RunId | null;
   readonly suggestion: string | null;
-  /** The person is writing or dictating an answer, or dismissed the suggestion. */
+  /** Someone who may only read gets no ride to look at. */
+  readonly canOperate: boolean;
+  /** The person is writing, dictating or sending an answer, or dismissed the suggestion. */
   readonly takenOver: boolean;
 }) {
   const [settingUp, setSettingUp] = useState(false);
   const held = useRef<{ threadId: ThreadId; runId: RunId | null } | null>(null);
-  const { runId, suggestion, takenOver } = input;
+  const { canOperate, runId, suggestion, takenOver } = input;
   const { environmentId, threadId } = input.threadRef;
   const recordChoice = useAtomCommand(decisionModelEnvironment.recordChoice, {
     label: "record suggested prompt choice",
@@ -42,53 +45,54 @@ export function useLetItRide(input: {
   const sendControl = useAtomCommand(decisionModelEnvironment.controlLetItRide, {
     label: "let it ride",
   });
-  const control = useStableCallback((action: LetItRideControlInput["action"]) => {
-    void sendControl({ environmentId, input: { threadId, action } });
-  });
+  const control = useStableCallback((action: LetItRideControlInput["action"]) =>
+    sendControl({ environmentId, input: { threadId, action } }),
+  );
+  const connected = useEnvironmentConnection(environmentId).connection?.phase === "connected";
 
   // Null on servers without a decision model, which offer no ride.
   const model = useEnvironmentQuery(
     decisionModelEnvironment.status({ environmentId, input: {} }),
   ).data;
   const ride = useEnvironmentQuery(
-    model === null
+    model === null || !canOperate
       ? null
       : decisionModelEnvironment.letItRide({ environmentId, input: { threadId } }),
   ).data;
   const riding = ride?.riding === true;
 
-  const canRide = model?.connection != null;
+  const canHold = canOperate && connected && model?.connection != null;
 
   // Sent while the agent still works and in threads that don't ride yet: the suggestion may come once nobody has this open.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing, Tab, dictation, stash and other windows all fill the draft, and any of them takes the thread over from the server
   useEffect(() => {
-    if (!canRide) return;
-    const heldHere = held.current?.threadId === threadId;
-    if (takenOver) {
-      // Again for each run: a message from another device ends the hold, but not this draft.
-      if (heldHere && held.current?.runId === runId) return;
-      held.current = { threadId, runId };
-      control("hold");
-    } else if (heldHere) {
-      held.current = null;
-      control("release");
-    }
-  }, [canRide, takenOver, runId, threadId, control]);
+    if (!canHold) return;
+    const before = held.current?.threadId === threadId ? held.current : null;
+    // Again for each suggestion: a message from another device ends the hold, but not this draft.
+    const holds = takenOver && (before === null || (runId !== null && runId !== before.runId));
+    if (!holds && (takenOver || before === null)) return;
+    const after = holds ? { threadId, runId } : null;
+    held.current = after;
+    void control(holds ? "hold" : "release").then((result) => {
+      // Lost with the connection, so it goes out again when that returns.
+      if (result._tag === "Failure" && held.current === after) held.current = before;
+    });
+  }, [canHold, takenOver, runId, threadId, control]);
 
   return {
     riding,
     sent: ride?.sent ?? 0,
     status: riding && !takenOver ? ride.status : WAITING,
     offered: ride !== null && !riding,
-    begin: () => (model?.connection ? control("start") : setSettingUp(true)),
-    end: () => control("stop"),
-    retry: () => control("retry"),
-    sendNow: () => control("send"),
+    begin: () => (model?.connection ? void control("start") : setSettingUp(true)),
+    end: () => void control("stop"),
+    retry: () => void control("retry"),
+    sendNow: () => void control("send"),
     setup: settingUp ? (
       <DecisionModelDialog
         environmentId={environmentId}
         connection={model?.connection ?? null}
-        onSaved={() => control("start")}
+        onSaved={() => void control("start")}
         close={() => setSettingUp(false)}
       />
     ) : null,
@@ -202,9 +206,7 @@ export function letItRideBannerItem(
     id: "let-it-ride",
     variant: "default",
     icon: <HandIcon className="text-warning-foreground" />,
-    title: resolve(
-      failed ? msg("Paused: the decision model didn't answer") : STOP_TITLES[status.stop],
-    ),
+    title: resolve(failed ? msg("Paused: this one couldn't be sent") : STOP_TITLES[status.stop]),
     description: failed ? status.detail : undefined,
     actions: failed ? (
       <Button size="xs" variant="ghost" onClick={retry}>

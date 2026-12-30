@@ -187,12 +187,23 @@ describe("Spec: Let it ride", () => {
       ...countsDown,
       Story.turnStarts(thread, "Push it"),
 
+      // A follow-up into the running turn ends it as well, and starts the count again.
+      control(thread, "hold"),
+      Story.advance("1 second"),
+      Story.when(Thread.steer(thread, "and this")),
+      Story.call(Provider.steerTurn, { threadId: thread, text: "and this" }),
+      Story.succeed(Provider.steerTurn),
+      ...answers(thread, "Tag it"),
+      shows(thread, { riding: true, sent: 0, status: { kind: "counting", secondsLeft: 5 } }),
+      ...countsDown,
+      Story.turnStarts(thread, "Tag it"),
+
       // So does clearing the draft.
       control(thread, "hold"),
       control(thread, "release"),
-      ...answers(thread, "Tag it"),
+      ...answers(thread, "Ship it"),
       ...countsDown,
-      Story.turnStarts(thread, "Tag it"),
+      Story.turnStarts(thread, "Ship it"),
     );
   });
 
