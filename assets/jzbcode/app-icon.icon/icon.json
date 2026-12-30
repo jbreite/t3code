@@ -1,0 +1,18 @@
+{
+  "fill": {
+    "solid": "srgb:0.96100,0.94500,0.91000,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        { "glass": false, "image-name": "dot.svg", "name": "Dot" },
+        { "glass": false, "image-name": "letter.svg", "name": "Letter" }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.3 },
+      "translucency": { "enabled": false, "value": 0.2 }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
