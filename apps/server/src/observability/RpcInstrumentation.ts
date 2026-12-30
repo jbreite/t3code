@@ -117,6 +117,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverReportClientError]: "server",
   [WS_METHODS.serverListTextGeneratorModels]: "server",
   [WS_METHODS.serverAskLetItRide]: "server",
+  [WS_METHODS.serverRecordLetItRide]: "server",
   [WS_METHODS.serverGetDecisionModel]: "server",
   [WS_METHODS.serverSetDecisionModel]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",

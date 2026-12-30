@@ -4459,6 +4459,7 @@ const layerWsRpc = (
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverAskLetItRide]: (input) => letItRide.ask(input),
+          [WS_METHODS.serverRecordLetItRide]: (input) => letItRide.record(input),
           [WS_METHODS.serverGetDecisionModel]: (_input) => decisionModel.status,
           [WS_METHODS.serverSetDecisionModel]: (input) => decisionModel.set(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

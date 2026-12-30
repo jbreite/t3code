@@ -3032,7 +3032,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null;
   const letItRide = useLetItRide({
     threadRef: routeThreadRef,
-    projectId: activeProjectId,
     runId: promptSuggestionRunId,
     suggestion: offeredPromptSuggestion,
     draftHasContent,
