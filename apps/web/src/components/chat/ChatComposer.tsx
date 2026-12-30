@@ -559,6 +559,8 @@ export interface ChatComposerProps {
   phase: SessionPhase;
   canInterrupt: boolean;
   isSendBusy: boolean;
+  /** A message left the composer, and the server has yet to show it. */
+  messageUnsent: boolean;
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
@@ -791,6 +793,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase,
     canInterrupt,
     isSendBusy,
+    messageUnsent,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -3072,7 +3075,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadRef: routeThreadRef,
     runId: promptSuggestionRunId,
     suggestion: offeredPromptSuggestion,
-    draftHasContent,
+    canOperate: canOperateThread,
+    takenOver:
+      draftHasContent ||
+      messageUnsent ||
+      voiceInputActive ||
+      freshSessionArmed ||
+      composerContextRecords.size > 0 ||
+      (promptSuggestionRunId !== null && promptSuggestion === null),
   });
 
   const submitComposer = (
@@ -3085,7 +3095,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
-      readonly riding?: boolean;
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
@@ -3250,7 +3259,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!submission.didDispatch) return false;
     // Enter in an empty composer gets this far too, but sends nothing.
     if (submissionTarget === "provider-turn" && (draftHasContent || promptAtSend.trim() !== "")) {
-      letItRide.onSent(promptAtSend, options?.riding === true);
+      letItRide.onSent(promptAtSend);
     }
     onTypingGuardSend();
     if (shouldBlurMobileComposerOnSubmit()) {
@@ -3387,21 +3396,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
-
-  const sendRidingSuggestion = () => {
-    const accepted = promptSuggestionToAccept(offeredPromptSuggestion, promptRef.current);
-    // Queued messages and background work bring their own next turn.
-    if (accepted === null || threadOwesWork()) {
-      letItRide.hold();
-      return;
-    }
-    if (
-      !applyPromptReplacement(0, 0, accepted, { focusEditorAfterReplace: false }) ||
-      !submitComposer(undefined, undefined, undefined, { riding: true })
-    ) {
-      letItRide.hold();
-    }
-  };
 
   const canRecallPromptHistory = useStableCallback(
     (targetKey: string, edge: "start" | "end") =>
@@ -3671,7 +3665,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : [];
   const rideBannerItem = letItRideBannerItem(letItRide, m);
   const rideBannerItems = rideBannerItem === null ? [] : [rideBannerItem];
-  const rideCounting = letItRide.status.kind === "counting" && !submissionBlocked;
+  const rideSecondsLeft =
+    letItRide.status.kind === "counting" && offeredPromptSuggestion !== null && !submissionBlocked
+      ? letItRide.status.secondsLeft
+      : null;
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
       ? [...props.bannerItems, ...replyBannerItems, ...rideBannerItems]
@@ -5674,12 +5671,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                     sendCountdown={
-                      rideCounting ? (
-                        <LetItRideSendButton
-                          key={promptSuggestionRunId}
-                          onSend={sendRidingSuggestion}
-                        />
-                      ) : null
+                      rideSecondsLeft === null ? null : (
+                        <LetItRideSendButton seconds={rideSecondsLeft} onSend={letItRide.sendNow} />
+                      )
                     }
                   >
                     {letItRide.riding || (letItRide.offered && offeredPromptSuggestion !== null) ? (

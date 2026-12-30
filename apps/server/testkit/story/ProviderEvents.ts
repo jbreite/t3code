@@ -219,6 +219,22 @@ export const ProviderEvents = {
       }),
     ),
 
+  /** What the provider predicts the person sends next, after the turn completed. */
+  promptSuggestion: (threadId: ThreadId, text: string) =>
+    builder(threadId, `suggests ${JSON.stringify(clip(text, 28))}`, (turn) =>
+      Effect.succeed({
+        events: [
+          {
+            type: "prompt_suggestion.updated",
+            driver: turn.driver,
+            threadId: turn.threadId,
+            runId: turn.runId,
+            text,
+          },
+        ],
+      }),
+    ),
+
   assistantMessage: (threadId: ThreadId, text: string) =>
     builder(
       threadId,

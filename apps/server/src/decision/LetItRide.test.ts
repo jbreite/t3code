@@ -117,15 +117,20 @@ layer("LetItRide", (it) => {
             suggestion: "Commit it",
           });
 
-        const record = (threadId: string, run: number, suggestion: string, auto: boolean) =>
+        const record = (
+          threadId: string,
+          run: number,
+          suggestion: string,
+          sentBy: "person" | "ride",
+        ) =>
           ride.record({
             threadId: ThreadId.make(threadId),
             runId: RunId.make(`${threadId}-${run}`),
             suggestion,
-            auto,
+            sentBy,
           });
-        yield* record("here", 2, "Show me first", false);
-        yield* record("elsewhere", 1, "OTHER PROJECT", false);
+        yield* record("here", 2, "Show me first", "person");
+        yield* record("elsewhere", 1, "OTHER PROJECT", "person");
 
         yield* ask(3);
         assert.lengthOf(states, 3);
@@ -149,7 +154,11 @@ layer("LetItRide", (it) => {
           UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-01-02'
           WHERE thread_id = 'elsewhere'
         `;
-        yield* record("here", 3, "Commit it", true);
+        const unsent = ThreadId.make("unsent-draft");
+        yield* ride.setException(unsent, false);
+        yield* ride.setException(ThreadId.make("elsewhere"), false);
+        yield* record("here", 3, "Commit it", "ride");
+        assert.deepEqual(yield* ride.exceptions, new Map([[unsent, false]]));
         const { stateDir } = yield* ServerConfig.ServerConfig;
         const path = yield* Path.Path;
         const kept = yield* Effect.gen(function* () {

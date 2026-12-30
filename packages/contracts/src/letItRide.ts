@@ -2,37 +2,58 @@ import * as Schema from "effect/Schema";
 
 import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-const Suggestion = TrimmedNonEmptyString.check(Schema.isMaxLength(2_000));
+/** Suggested prompts one ride may send in a row before it waits for a typed message. */
+export const LET_IT_RIDE_MAX_SENDS = 10;
+export const LET_IT_RIDE_COUNTDOWN_SECONDS = 5;
 
-/** A message went out while a suggestion was on offer. The thread itself holds what was sent. */
+/** The person sent a message while a suggestion was on offer. The thread itself holds what they sent. */
 export const LetItRideRecordInput = Schema.Struct({
   threadId: ThreadId,
   /** The run that ended with this suggestion. */
   runId: RunId,
-  suggestion: Suggestion,
-  /** The countdown sent it, so it shows nothing about the person. */
-  auto: Schema.Boolean,
+  suggestion: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
 });
 export type LetItRideRecordInput = typeof LetItRideRecordInput.Type;
 
-export const LetItRideAskInput = Schema.Struct({
-  threadId: ThreadId,
-  /** The run that ended with this suggestion. The same words after another run are a new question. */
-  runId: RunId,
-  suggestion: Suggestion,
-});
-export type LetItRideAskInput = typeof LetItRideAskInput.Type;
+/** Why a ride handed the next message back to the person. */
+export const LetItRideStop = Schema.Literals([
+  "limit",
+  "risky",
+  "choice",
+  "taste",
+  "aimless",
+  "unlike",
+]);
+export type LetItRideStop = typeof LetItRideStop.Type;
 
-/** The decision model's probabilities, from 0 to 1. */
-export const LetItRideVerdict = Schema.Struct({
-  needsPerson: Schema.Number,
-  /** The agent wants a yes to its own favourite, or to a look, name or text it made up. */
-  yourTaste: Schema.Number,
-  hardToUndo: Schema.Number,
-  movesForward: Schema.Number,
-  wouldSend: Schema.Number,
+export const LetItRideStatus = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["waiting", "asking"]) }),
+  Schema.Struct({ kind: Schema.Literal("counting"), secondsLeft: Schema.Int }),
+  Schema.Struct({ kind: Schema.Literal("stopped"), stop: LetItRideStop }),
+  Schema.Struct({ kind: Schema.Literal("failed"), detail: Schema.String }),
+]);
+export type LetItRideStatus = typeof LetItRideStatus.Type;
+
+export const LetItRideState = Schema.Struct({
+  riding: Schema.Boolean,
+  /** Suggestions sent since the last message the person sent. */
+  sent: Schema.Int,
+  status: LetItRideStatus,
 });
-export type LetItRideVerdict = typeof LetItRideVerdict.Type;
+export type LetItRideState = typeof LetItRideState.Type;
+
+export const LetItRideSubscribeInput = Schema.Struct({ threadId: ThreadId });
+
+export const LetItRideControlInput = Schema.Struct({
+  threadId: ThreadId,
+  /**
+   * `hold` leaves suggestions to the person, who has started on an answer, until they send one or
+   * `release` says the draft is gone. `send` skips the rest of the countdown. `retry` asks the
+   * decision model again after it failed.
+   */
+  action: Schema.Literals(["start", "stop", "hold", "release", "send", "retry"]),
+});
+export type LetItRideControlInput = typeof LetItRideControlInput.Type;
 
 export class LetItRideError extends Schema.TaggedError<LetItRideError>()("LetItRideError", {
   reason: Schema.Literals(["not-set-up", "failed"]),
