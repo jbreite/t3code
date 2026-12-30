@@ -45,8 +45,11 @@ export class LetItRide extends Context.Service<
     readonly record: (
       input: LetItRideRecordInput & { readonly sentBy: "person" | "ride" },
     ) => Effect.Effect<void, LetItRideError>;
-    /** Threads switched on or off themselves, whatever the setting for every thread says. */
-    readonly exceptions: Effect.Effect<ReadonlyMap<ThreadId, boolean>>;
+    /**
+     * Threads switched on or off themselves, whatever the setting for every thread says. Null when
+     * they can't be read.
+     */
+    readonly exceptions: Effect.Effect<ReadonlyMap<ThreadId, boolean> | null>;
     /** Null leaves the thread to the setting for every thread. */
     readonly setException: (
       threadId: ThreadId,
@@ -274,13 +277,13 @@ const make = Effect.gen(function* () {
       SELECT thread_id FROM choices UNION SELECT thread_id FROM exceptions
     `;
     if (kept.length === 0) return;
-    const live = yield* sql<{ readonly thread_id: string }>`
+    // A thread that isn't there at all is a draft whose first message is still unsent.
+    const deleted = yield* sql<{ readonly thread_id: string }>`
       SELECT thread_id FROM orchestration_v2_projection_threads
-      WHERE deleted_at IS NULL AND thread_id IN ${sql.in(kept.map((row) => row.thread_id))}
+      WHERE deleted_at IS NOT NULL AND thread_id IN ${sql.in(kept.map((row) => row.thread_id))}
     `.pipe(NodeSqliteClient.readOnly);
-    const alive = new Set(live.map((row) => row.thread_id));
-    const gone = kept.map((row) => row.thread_id).filter((id) => !alive.has(id));
-    if (gone.length === 0) return;
+    if (deleted.length === 0) return;
+    const gone = deleted.map((row) => row.thread_id);
     yield* choices`DELETE FROM choices WHERE thread_id IN ${choices.in(gone)}`;
     yield* choices`DELETE FROM exceptions WHERE thread_id IN ${choices.in(gone)}`;
   }).pipe(Effect.catch((cause) => Effect.logWarning("let-it-ride.sweep-failed", { cause })));
@@ -494,20 +497,25 @@ const make = Effect.gen(function* () {
   });
 
   const exceptions: LetItRide["Service"]["exceptions"] = Effect.gen(function* () {
-    if (choices === null) return new Map();
+    if (choices === null) return null;
     const rows = yield* choices<{ readonly thread_id: string; readonly riding: number }>`
       SELECT thread_id, riding FROM exceptions
     `;
     return new Map(rows.map((row) => [ThreadId.make(row.thread_id), row.riding === 1]));
   }).pipe(
     Effect.catch((cause) =>
-      Effect.as(Effect.logWarning("let-it-ride.exceptions-failed", { cause }), new Map()),
+      Effect.as(Effect.logWarning("let-it-ride.exceptions-failed", { cause }), null),
     ),
   );
 
   const setException = Effect.fn("LetItRide.setException")(
     function* (threadId: ThreadId, riding: boolean | null) {
-      if (choices === null) return;
+      if (choices === null) {
+        return yield* new LetItRideError({
+          reason: "failed",
+          detail: "Couldn't open let-it-ride.sqlite.",
+        });
+      }
       if (riding === null) {
         yield* choices`DELETE FROM exceptions WHERE thread_id = ${threadId}`;
         return;

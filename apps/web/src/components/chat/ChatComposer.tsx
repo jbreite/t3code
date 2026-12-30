@@ -3077,7 +3077,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       voiceInputActive ||
       freshSessionArmed ||
       composerContextRecords.size > 0 ||
-      promptSuggestion === null,
+      (promptSuggestionRunId !== null && promptSuggestion === null),
   });
 
   const submitComposer = (

@@ -154,7 +154,11 @@ layer("LetItRide", (it) => {
           UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-01-02'
           WHERE thread_id = 'elsewhere'
         `;
+        const unsent = ThreadId.make("unsent-draft");
+        yield* ride.setException(unsent, false);
+        yield* ride.setException(ThreadId.make("elsewhere"), false);
         yield* record("here", 3, "Commit it", "ride");
+        assert.deepEqual(yield* ride.exceptions, new Map([[unsent, false]]));
         const { stateDir } = yield* ServerConfig.ServerConfig;
         const path = yield* Path.Path;
         const kept = yield* Effect.gen(function* () {

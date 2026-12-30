@@ -50,7 +50,7 @@ export function LetItRideRow() {
           >
             {connection === null ? <T>Add key</T> : <T>Manage key</T>}
           </Button>
-          {connection !== null && (
+          {(connection !== null || settings.letItRide) && (
             <ScopedSwitch
               settingKeys={["letItRide"]}
               checked={settings.letItRide}

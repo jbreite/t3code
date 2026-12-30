@@ -47,10 +47,11 @@ export const LetItRideSubscribeInput = Schema.Struct({ threadId: ThreadId });
 export const LetItRideControlInput = Schema.Struct({
   threadId: ThreadId,
   /**
-   * `hold` leaves the current suggestion to the person, who has started on an answer. `send` skips
-   * the rest of the countdown. `retry` asks the decision model again after it failed.
+   * `hold` leaves suggestions to the person, who has started on an answer, until they send one or
+   * `release` says the draft is gone. `send` skips the rest of the countdown. `retry` asks the
+   * decision model again after it failed.
    */
-  action: Schema.Literals(["start", "stop", "hold", "send", "retry"]),
+  action: Schema.Literals(["start", "stop", "hold", "release", "send", "retry"]),
 });
 export type LetItRideControlInput = typeof LetItRideControlInput.Type;
 

@@ -328,13 +328,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
-        if (input.letItRide !== undefined) {
-          const rides = Option.getOrNull(yield* Effect.serviceOption(Rides.Rides));
-          if (rides === null) return yield* unavailable();
-          yield* rides.setRiding(thread.id, input.letItRide).pipe(Effect.mapError(unavailable));
-          if (input.modelSelection === undefined) return yield* threadConfiguration(thread);
+        const { letItRide, modelSelection } = input;
+        const rides = Option.getOrNull(yield* Effect.serviceOption(Rides.Rides));
+        if (letItRide !== undefined && rides === null) return yield* unavailable();
+        const setRiding =
+          letItRide === undefined || rides === null
+            ? Effect.void
+            : rides.setRiding(thread.id, letItRide).pipe(Effect.mapError(unavailable));
+        if (modelSelection === undefined) {
+          yield* setRiding;
+          return yield* threadConfiguration(thread);
         }
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
@@ -351,6 +355,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
           .pipe(Effect.mapError(dispatchFailure));
+        // Last, so a refused model leaves the ride as it was.
+        yield* setRiding;
         return { sequence: result.sequence };
       }),
     ),

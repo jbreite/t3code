@@ -1,4 +1,4 @@
-import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   LET_IT_RIDE_COUNTDOWN_SECONDS,
@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts/letItRide";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon, FastForwardIcon, HandIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
@@ -32,6 +32,7 @@ export function useLetItRide(input: {
   readonly takenOver: boolean;
 }) {
   const [settingUp, setSettingUp] = useState(false);
+  const held = useRef<{ threadId: ThreadId; runId: RunId | null } | null>(null);
   const { runId, suggestion, takenOver } = input;
   const { environmentId, threadId } = input.threadRef;
   const recordChoice = useAtomCommand(decisionModelEnvironment.recordChoice, {
@@ -56,10 +57,23 @@ export function useLetItRide(input: {
   ).data;
   const riding = ride?.riding === true;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing, Tab, dictation, stash and other windows all fill the draft, and any of them takes this turn over from the server
+  const canRide = model?.connection != null;
+
+  // Sent while the agent still works and in threads that don't ride yet: the suggestion may come once nobody has this open.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing, Tab, dictation, stash and other windows all fill the draft, and any of them takes the thread over from the server
   useEffect(() => {
-    if (riding && takenOver && runId !== null) control("hold");
-  }, [riding, takenOver, runId, control]);
+    if (!canRide) return;
+    const heldHere = held.current?.threadId === threadId;
+    if (takenOver) {
+      // Again for each run: a message from another device ends the hold, but not this draft.
+      if (heldHere && held.current?.runId === runId) return;
+      held.current = { threadId, runId };
+      control("hold");
+    } else if (heldHere) {
+      held.current = null;
+      control("release");
+    }
+  }, [canRide, takenOver, runId, threadId, control]);
 
   return {
     riding,

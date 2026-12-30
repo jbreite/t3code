@@ -33,6 +33,7 @@ function setUp(options: { readonly name: string; readonly everywhere?: boolean }
       Effect.sync(() => {
         const bytes = request.body._tag === "Uint8Array" ? request.body.body : new Uint8Array();
         const body = decodeBody(new TextDecoder().decode(bytes));
+        if (doubts.has("down")) return HttpClientResponse.fromWeb(request, Response.error());
         const answers = Object.fromEntries(
           Object.keys(body.questions).map((name) => [
             name,
@@ -162,6 +163,57 @@ describe("Spec: Let it ride", () => {
       ...countsDown,
       shows(thread, { riding: true, sent: 0, status: { kind: "stopped", stop: "risky" } }),
       Story.runs(thread, ["completed", "completed"]),
+    );
+  });
+
+  it.effect("waits for an answer started while the agent still worked", () => {
+    const { story, control, shows } = setUp({ name: "ride-draft", everywhere: true });
+    const thread = Thread.ref("draft");
+    const waiting = { riding: true, sent: 0, status: { kind: "waiting" } } as const;
+    return story(
+      Story.runningTurn(thread, "build it"),
+      Story.advance("1 second"),
+      control(thread, "hold"),
+      ...answers(thread, "Commit it"),
+      ...countsDown,
+      shows(thread, waiting),
+      Story.runs(thread, ["completed"]),
+
+      // Sending ends the hold, wherever it was sent from.
+      Story.advance("1 second"),
+      Story.when(Thread.send(thread, "typed")),
+      Story.turnStarts(thread, "typed"),
+      ...answers(thread, "Push it"),
+      ...countsDown,
+      Story.turnStarts(thread, "Push it"),
+
+      // So does clearing the draft.
+      control(thread, "hold"),
+      control(thread, "release"),
+      ...answers(thread, "Tag it"),
+      ...countsDown,
+      Story.turnStarts(thread, "Tag it"),
+    );
+  });
+
+  it.effect("sends after a failed answer is tried again", () => {
+    const { story, control, doubts } = setUp({ name: "ride-retry", everywhere: true });
+    const thread = Thread.ref("retry");
+    const gateway = (up: boolean) =>
+      Story.act(
+        `gateway ${up ? "up" : "down"}`,
+        Effect.sync(() => void (up ? doubts.delete("down") : doubts.add("down"))),
+      );
+    return story(
+      Story.runningTurn(thread, "build it"),
+      gateway(false),
+      ...answers(thread, "Commit it"),
+      ...countsDown,
+      Story.runs(thread, ["completed"]),
+      gateway(true),
+      control(thread, "retry"),
+      ...countsDown,
+      Story.turnStarts(thread, "Commit it"),
     );
   });
 

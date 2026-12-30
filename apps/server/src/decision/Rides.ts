@@ -42,21 +42,28 @@ export class Rides extends Context.Service<
 /** Marks the messages a ride sent itself, so they don't count as the person answering. */
 const RIDE_MESSAGE_PREFIX = "let-it-ride:";
 const BUSY_RECHECK = "15 seconds";
+/** Suggestions follow a run within seconds. Subagents and some providers never send one. */
+const SUGGESTION_WAIT = "5 minutes";
 const WAITING: LetItRideStatus = { kind: "waiting" };
 
-type FinishedRun = Pick<OrchestrationV2Run, "id" | "ordinal" | "userMessageId">;
+type FinishedRun = Pick<OrchestrationV2Run, "id" | "ordinal" | "userMessageId" | "requestedAt">;
 
 interface Ride {
   /** The finished run whose suggestion this is about. */
   readonly run: FinishedRun;
   readonly suggestion: string | null;
   readonly sent: number;
+  readonly retries: number;
   readonly status: LetItRideStatus;
 }
 
 interface State {
   readonly everywhere: boolean;
+  /** Runs that ended before this stay put when they are reported again. */
+  readonly since: DateTime.Utc;
   readonly exceptions: ReadonlyMap<ThreadId, boolean>;
+  /** When the person started on an answer that is still unsent. */
+  readonly held: ReadonlyMap<ThreadId, DateTime.Utc>;
   readonly rides: ReadonlyMap<ThreadId, Ride>;
 }
 
@@ -72,12 +79,18 @@ const make = Effect.gen(function* () {
   const fibers = yield* FiberMap.make<ThreadId>();
 
   const settingsChanges = yield* settings.subscribeChanges;
+  const exceptions = yield* letItRide.exceptions;
   const state = yield* SubscriptionRef.make<State>({
-    everywhere: yield* settings.getSettings.pipe(
-      Effect.map((current) => current.letItRide),
-      Effect.orElseSucceed(() => false),
-    ),
-    exceptions: yield* letItRide.exceptions,
+    // Without the opt-outs, every thread would ride over them.
+    everywhere:
+      exceptions !== null &&
+      (yield* settings.getSettings.pipe(
+        Effect.map((current) => current.letItRide),
+        Effect.orElseSucceed(() => false),
+      )),
+    since: yield* DateTime.now,
+    exceptions: exceptions ?? new Map(),
+    held: new Map(),
     rides: new Map(),
   });
 
@@ -93,6 +106,14 @@ const make = Effect.gen(function* () {
     });
   const setStatus = (threadId: ThreadId, status: LetItRideStatus) =>
     updateRide(threadId, { status });
+
+  const setHeld = (threadId: ThreadId, since: DateTime.Utc | null) =>
+    SubscriptionRef.update(state, (current) => {
+      const held = new Map(current.held);
+      if (since === null) held.delete(threadId);
+      else held.set(threadId, since);
+      return { ...current, held };
+    });
 
   /** Leaves the thread's current suggestion to the person. */
   const pause = (threadId: ThreadId) =>
@@ -116,7 +137,10 @@ const make = Effect.gen(function* () {
     const thread = yield* threads.getThreadShell(threadId);
     const { run, queued } = yield* latestRun(threadId);
     const now = yield* DateTime.now;
+    const current = yield* SubscriptionRef.get(state);
     if (
+      !ridesIn(current, threadId) ||
+      current.held.has(threadId) ||
       thread === null ||
       thread.deletedAt !== null ||
       thread.archivedAt !== null ||
@@ -141,14 +165,18 @@ const make = Effect.gen(function* () {
     run: FinishedRun,
     suggestion: string,
   ) {
+    // Ends the countdown first, so the turn this starts doesn't read as someone else's.
+    yield* setStatus(threadId, WAITING);
     const ready = yield* readiness(threadId, run.id);
-    if (ready.kind !== "ready") return yield* setStatus(threadId, WAITING);
+    if (ready.kind !== "ready") return;
     // One message per run, even when a click and the countdown land together.
     const id = `${RIDE_MESSAGE_PREFIX}${threadId}:${run.id}`;
+    // A refused command is remembered, so trying again takes a new one.
+    const retries = (yield* rideOf(threadId))?.retries ?? 0;
     yield* threads.sendToThread({
       projectId: ready.thread.projectId,
       threadId,
-      commandId: CommandId.make(id),
+      commandId: CommandId.make(retries === 0 ? id : `${id}:retry-${retries}`),
       messageId: MessageId.make(id),
       text: suggestion,
       attachments: [],
@@ -158,7 +186,7 @@ const make = Effect.gen(function* () {
       creationSource: "web",
     });
     const sent = (yield* rideOf(threadId))?.sent ?? 0;
-    yield* updateRide(threadId, { sent: sent + 1, status: WAITING });
+    yield* updateRide(threadId, { sent: sent + 1 });
     yield* letItRide
       .record({ threadId, runId: run.id, suggestion, sentBy: "ride" })
       .pipe(Effect.ignore);
@@ -190,6 +218,13 @@ const make = Effect.gen(function* () {
     yield* send(threadId, run, suggestion);
   });
 
+  const forget = (threadId: ThreadId) =>
+    SubscriptionRef.update(state, (current) => {
+      const rides = new Map(current.rides);
+      rides.delete(threadId);
+      return { ...current, rides };
+    });
+
   const drive = Effect.fn("Rides.drive")(function* (threadId: ThreadId, run: FinishedRun) {
     if (!run.userMessageId.startsWith(RIDE_MESSAGE_PREFIX)) {
       const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
@@ -198,15 +233,22 @@ const make = Effect.gen(function* () {
       // Wake-ups from background work arrive as messages too, and nobody typed those.
       if (messages.some((message) => message.createdBy === "user")) {
         yield* updateRide(threadId, { sent: 0 });
+        // An answer started before this message was sent became it, or was left for it.
+        const held = (yield* SubscriptionRef.get(state)).held.get(threadId);
+        if (held !== undefined && DateTime.isLessThan(held, run.requestedAt)) {
+          yield* setHeld(threadId, null);
+        }
       }
     }
     // It arrives after the run ends, or never when the provider has nothing to suggest.
     const suggestion = yield* sessions.subscribePromptSuggestion(threadId).pipe(
       Stream.filter((offered) => offered?.runId === run.id),
       Stream.runHead,
+      Effect.timeoutOption(SUGGESTION_WAIT),
+      Effect.map(Option.flatten),
     );
     const text = Option.getOrNull(suggestion)?.text;
-    if (text === undefined) return;
+    if (text === undefined) return yield* forget(threadId);
     yield* updateRide(threadId, { suggestion: text });
     yield* countDown(threadId, run, text);
   });
@@ -239,6 +281,7 @@ const make = Effect.gen(function* () {
         run: finished,
         suggestion: null,
         sent,
+        retries: 0,
         status: WAITING,
       }),
     }));
@@ -246,20 +289,16 @@ const make = Effect.gen(function* () {
   });
 
   const leave = (threadId: ThreadId) =>
-    FiberMap.remove(fibers, threadId).pipe(
-      Effect.andThen(
-        SubscriptionRef.update(state, (current) => {
-          const rides = new Map(current.rides);
-          rides.delete(threadId);
-          return { ...current, rides };
-        }),
-      ),
-    );
+    FiberMap.remove(fibers, threadId).pipe(Effect.andThen(forget(threadId)));
 
   const setRiding: Rides["Service"]["setRiding"] = Effect.fn("Rides.setRiding")(
     function* (threadId, riding) {
       const { everywhere } = yield* SubscriptionRef.get(state);
       if ((yield* isRiding(threadId)) === riding) return;
+      // Read before the switch shows, so nothing that answers it lands before the ride exists.
+      const latest = riding
+        ? yield* latestRun(threadId).pipe(Effect.orElseSucceed(() => null))
+        : null;
       // Only a difference is kept: ending a one-off ride must not opt the thread out of later ones.
       const exception = riding === everywhere ? null : riding;
       yield* letItRide.setException(threadId, exception);
@@ -271,7 +310,6 @@ const make = Effect.gen(function* () {
       });
       if (!riding) return yield* leave(threadId);
       // Switched on in a thread that already finished: its suggestion on offer goes first.
-      const latest = yield* latestRun(threadId).pipe(Effect.orElseSucceed(() => null));
       if (latest?.run?.status === "completed") yield* begin(threadId, latest.run, 0);
     },
   );
@@ -280,6 +318,7 @@ const make = Effect.gen(function* () {
   const setEverywhere = Effect.fn("Rides.setEverywhere")(function* (everywhere: boolean) {
     const before = yield* SubscriptionRef.get(state);
     if (before.everywhere === everywhere) return;
+    const now = yield* DateTime.now;
     // Switching everything off means everything, so only opt-outs outlive a change.
     const switchedOn = [...before.exceptions].flatMap(([id, riding]) => (riding ? [id] : []));
     yield* Effect.forEach(switchedOn, (id) => letItRide.setException(id, null), {
@@ -288,6 +327,7 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.update(state, (current) => ({
       ...current,
       everywhere,
+      since: everywhere ? now : current.since,
       exceptions: new Map([...current.exceptions].filter(([, riding]) => !riding)),
     }));
     const { rides } = yield* SubscriptionRef.get(state);
@@ -303,13 +343,19 @@ const make = Effect.gen(function* () {
     if (action === "start" || action === "stop") {
       return yield* setRiding(threadId, action === "start");
     }
+    if (action === "release") return yield* setHeld(threadId, null);
+    if (action === "hold") yield* setHeld(threadId, yield* DateTime.now);
     const ride = yield* rideOf(threadId);
     if (ride === undefined) return;
-    if (action === "hold") return yield* pause(threadId);
+    if (action === "hold") {
+      // A ride still waiting for its suggestion finds the hold by itself, or a release before it.
+      return ride.status.kind === "waiting" ? undefined : yield* pause(threadId);
+    }
     if (ride.suggestion === null) return;
     if (action === "send" && ride.status.kind === "counting") {
       yield* run(threadId, send(threadId, ride.run, ride.suggestion));
     } else if (action === "retry" && ride.status.kind === "failed") {
+      yield* updateRide(threadId, { retries: ride.retries + 1 });
       yield* run(threadId, countDown(threadId, ride.run, ride.suggestion));
     }
   });
@@ -328,7 +374,9 @@ const make = Effect.gen(function* () {
     );
 
   yield* forkParked(
-    Stream.runForEach(settingsChanges, (current) => setEverywhere(current.letItRide)),
+    Stream.runForEach(settingsChanges, (current) =>
+      setEverywhere(exceptions !== null && current.letItRide),
+    ),
   );
   yield* forkParked(
     Stream.runForEach(threads.streamReactorEvents("lifecycle"), (event) =>
@@ -340,6 +388,10 @@ const make = Effect.gen(function* () {
         if (event.payload.status !== "completed") {
           if (ride !== undefined && ride.status.kind !== "waiting") yield* pause(event.threadId);
         } else if (yield* isRiding(event.threadId)) {
+          const { since } = yield* SubscriptionRef.get(state);
+          const { completedAt } = event.payload;
+          if (ride === undefined && completedAt !== null && DateTime.isLessThan(completedAt, since))
+            return;
           yield* begin(event.threadId, event.payload, ride?.sent ?? 0);
         }
       }),
