@@ -72,6 +72,7 @@ export type Step =
     }
   | { readonly _tag: "ResumeQueuedRuns" }
   | { readonly _tag: "FailWrites"; readonly failing: boolean | "refused" }
+  | { readonly _tag: "Act"; readonly summary: string; readonly effect: Effect.Effect<void> }
   | { readonly _tag: "Advance"; readonly by: Duration.Input }
   | {
       readonly _tag: "Reconcile";
@@ -177,6 +178,13 @@ export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 
 /** While `failing`, every event write fails with SQLITE_FULL, or with a constraint when "refused". */
 export const failWrites = (failing: boolean | "refused"): Step => ({ _tag: "FailWrites", failing });
+
+/** Uses a service the story started with `attach`, or checks it. */
+export const act = (summary: string, effect: Effect.Effect<void>): Step => ({
+  _tag: "Act",
+  summary,
+  effect,
+});
 
 export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
 

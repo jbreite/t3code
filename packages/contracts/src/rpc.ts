@@ -465,10 +465,11 @@ import {
 } from "./settings.ts";
 import { DecisionModelError, DecisionModelStatus, SetDecisionModelInput } from "./decisionModel.ts";
 import {
-  LetItRideAskInput,
+  LetItRideControlInput,
   LetItRideError,
   LetItRideRecordInput,
-  LetItRideVerdict,
+  LetItRideState,
+  LetItRideSubscribeInput,
 } from "./letItRide.ts";
 import {
   WorkflowAnswerInput,
@@ -712,7 +713,8 @@ export const WS_METHODS = {
   serverSetTelemetryTier: "server.setTelemetryTier",
   serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
-  serverAskLetItRide: "server.askLetItRide",
+  serverSubscribeLetItRide: "server.subscribeLetItRide",
+  serverControlLetItRide: "server.controlLetItRide",
   serverRecordLetItRide: "server.recordLetItRide",
   serverGetDecisionModel: "server.getDecisionModel",
   serverSetDecisionModel: "server.setDecisionModel",
@@ -1371,9 +1373,15 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
 });
 
-const WsServerAskLetItRideRpc = Rpc.make(WS_METHODS.serverAskLetItRide, {
-  payload: LetItRideAskInput,
-  success: LetItRideVerdict,
+const WsServerSubscribeLetItRideRpc = Rpc.make(WS_METHODS.serverSubscribeLetItRide, {
+  payload: LetItRideSubscribeInput,
+  success: LetItRideState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsServerControlLetItRideRpc = Rpc.make(WS_METHODS.serverControlLetItRide, {
+  payload: LetItRideControlInput,
   error: Schema.Union([LetItRideError, EnvironmentAuthorizationError]),
 });
 
@@ -2934,7 +2942,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSetTelemetryTierRpc,
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
-  WsServerAskLetItRideRpc,
+  WsServerSubscribeLetItRideRpc,
+  WsServerControlLetItRideRpc,
   WsServerRecordLetItRideRpc,
   WsServerGetDecisionModelRpc,
   WsServerSetDecisionModelRpc,

@@ -356,6 +356,7 @@ import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as DecisionModel from "./decision/DecisionModel.ts";
 import * as LetItRide from "./decision/LetItRide.ts";
+import * as Rides from "./decision/Rides.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -3575,6 +3576,7 @@ const layerWsRpc = (
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const letItRide = yield* LetItRide.LetItRide;
+        const rides = yield* Rides.Rides;
         const decisionModel = yield* DecisionModel.DecisionModel;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -4502,8 +4504,10 @@ const layerWsRpc = (
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
-          [WS_METHODS.serverAskLetItRide]: (input) => letItRide.ask(input),
-          [WS_METHODS.serverRecordLetItRide]: (input) => letItRide.record(input),
+          [WS_METHODS.serverSubscribeLetItRide]: (input) => rides.changes(input.threadId),
+          [WS_METHODS.serverControlLetItRide]: (input) => rides.control(input),
+          [WS_METHODS.serverRecordLetItRide]: (input) =>
+            letItRide.record({ ...input, sentBy: "person" }),
           [WS_METHODS.serverGetDecisionModel]: (_input) => decisionModel.status,
           [WS_METHODS.serverSetDecisionModel]: (input) => decisionModel.set(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
@@ -5336,6 +5340,9 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const letItRide = yield* LetItRide.LetItRide;
+    const decisionModel = yield* DecisionModel.DecisionModel;
+    const rides = yield* Rides.Rides;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5376,7 +5383,13 @@ export const layer = Layer.unwrap(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
               Layer.provide(OtlpEndpointCheck.layer),
-              Layer.provide(LetItRide.layer.pipe(Layer.provideMerge(DecisionModel.layer))),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(LetItRide.LetItRide, letItRide),
+                  Layer.succeed(DecisionModel.DecisionModel, decisionModel),
+                  Layer.succeed(Rides.Rides, rides),
+                ),
+              ),
               Layer.provide(
                 Layer.succeed(
                   PullRequestReviewGuideService.PullRequestReviewGuideService,

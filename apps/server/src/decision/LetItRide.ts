@@ -1,9 +1,8 @@
-import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type LetItRideAskInput,
   LetItRideError,
   type LetItRideRecordInput,
-  LetItRideVerdict,
+  type LetItRideStop,
 } from "@t3tools/contracts/letItRide";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -17,13 +16,42 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
 import * as DecisionModel from "./DecisionModel.ts";
 
-/** Decides whether a suggested prompt can send itself or needs the person. */
+/** The decision model's probabilities, from 0 to 1. */
+const LetItRideVerdict = Schema.Struct({
+  needsPerson: Schema.Number,
+  /** The agent wants a yes to its own favourite, or to a look, name or text it made up. */
+  yourTaste: Schema.Number,
+  hardToUndo: Schema.Number,
+  movesForward: Schema.Number,
+  wouldSend: Schema.Number,
+});
+type LetItRideVerdict = typeof LetItRideVerdict.Type;
+
+/** Null when the suggestion can send itself. Agreeing to something lasting takes the least doubt. */
+export function letItRideStop(verdict: LetItRideVerdict): LetItRideStop | null {
+  if (verdict.hardToUndo >= 0.5) return "risky";
+  if (verdict.yourTaste >= 0.7) return "taste";
+  if (verdict.needsPerson >= 0.7) return "choice";
+  if (verdict.movesForward < 0.5) return "aimless";
+  return verdict.wouldSend < 0.4 ? "unlike" : null;
+}
+
+/** Judges whether a suggested prompt can send itself, and keeps what it needs to know for that. */
 export class LetItRide extends Context.Service<
   LetItRide,
   {
-    readonly ask: (input: LetItRideAskInput) => Effect.Effect<LetItRideVerdict, LetItRideError>;
+    readonly ask: (input: LetItRideRecordInput) => Effect.Effect<LetItRideVerdict, LetItRideError>;
     /** Keeps what was suggested after a run, for later suggestions to learn from. */
-    readonly record: (input: LetItRideRecordInput) => Effect.Effect<void, LetItRideError>;
+    readonly record: (
+      input: LetItRideRecordInput & { readonly sentBy: "person" | "ride" },
+    ) => Effect.Effect<void, LetItRideError>;
+    /** Threads switched on or off themselves, whatever the setting for every thread says. */
+    readonly exceptions: Effect.Effect<ReadonlyMap<ThreadId, boolean>>;
+    /** Null leaves the thread to the setting for every thread. */
+    readonly setException: (
+      threadId: ThreadId,
+      riding: boolean | null,
+    ) => Effect.Effect<void, LetItRideError>;
   }
 >()("t3/decision/LetItRide") {}
 
@@ -215,6 +243,12 @@ const openChoices = Effect.gen(function* () {
       sent_by TEXT CHECK (sent_by IN ('person', 'ride'))
     )
   `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS exceptions (
+      thread_id TEXT PRIMARY KEY,
+      riding INTEGER NOT NULL
+    )
+  `;
   return sql;
 });
 
@@ -237,7 +271,7 @@ const make = Effect.gen(function* () {
   const forgetDeletedThreads = Effect.gen(function* () {
     if (choices === null) return;
     const kept = yield* choices<{ readonly thread_id: string }>`
-      SELECT DISTINCT thread_id FROM choices
+      SELECT thread_id FROM choices UNION SELECT thread_id FROM exceptions
     `;
     if (kept.length === 0) return;
     const live = yield* sql<{ readonly thread_id: string }>`
@@ -246,7 +280,9 @@ const make = Effect.gen(function* () {
     `.pipe(NodeSqliteClient.readOnly);
     const alive = new Set(live.map((row) => row.thread_id));
     const gone = kept.map((row) => row.thread_id).filter((id) => !alive.has(id));
-    if (gone.length > 0) yield* choices`DELETE FROM choices WHERE thread_id IN ${choices.in(gone)}`;
+    if (gone.length === 0) return;
+    yield* choices`DELETE FROM choices WHERE thread_id IN ${choices.in(gone)}`;
+    yield* choices`DELETE FROM exceptions WHERE thread_id IN ${choices.in(gone)}`;
   }).pipe(Effect.catch((cause) => Effect.logWarning("let-it-ride.sweep-failed", { cause })));
   yield* forgetDeletedThreads;
 
@@ -358,7 +394,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const ask = Effect.fn("LetItRide.ask")(function* (input: LetItRideAskInput) {
+  const ask = Effect.fn("LetItRide.ask")(function* (input: LetItRideRecordInput) {
     const [agentSaid, messages, replies, past] = yield* Effect.all([
       lastAgentMessage(input.threadId, input.runId),
       threadMessages(input.threadId),
@@ -442,12 +478,11 @@ const make = Effect.gen(function* () {
     return verdict;
   });
 
-  const record = Effect.fn("LetItRide.record")(function* (input: LetItRideRecordInput) {
+  const record: LetItRide["Service"]["record"] = Effect.fn("LetItRide.record")(function* (input) {
     if (choices === null) return;
     yield* choices`
       INSERT INTO choices (run_id, thread_id, suggestion, sent_by)
-      VALUES (${input.runId}, ${input.threadId}, ${input.suggestion},
-        ${input.auto ? "ride" : "person"})
+      VALUES (${input.runId}, ${input.threadId}, ${input.suggestion}, ${input.sentBy})
       ON CONFLICT (run_id) DO UPDATE SET sent_by = excluded.sent_by WHERE sent_by IS NULL
     `.pipe(
       Effect.tapError((cause) => Effect.logWarning("let-it-ride.record-failed", { cause })),
@@ -458,7 +493,42 @@ const make = Effect.gen(function* () {
     yield* forgetDeletedThreads;
   });
 
-  return LetItRide.of({ ask, record });
+  const exceptions: LetItRide["Service"]["exceptions"] = Effect.gen(function* () {
+    if (choices === null) return new Map();
+    const rows = yield* choices<{ readonly thread_id: string; readonly riding: number }>`
+      SELECT thread_id, riding FROM exceptions
+    `;
+    return new Map(rows.map((row) => [ThreadId.make(row.thread_id), row.riding === 1]));
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.as(Effect.logWarning("let-it-ride.exceptions-failed", { cause }), new Map()),
+    ),
+  );
+
+  const setException = Effect.fn("LetItRide.setException")(
+    function* (threadId: ThreadId, riding: boolean | null) {
+      if (choices === null) return;
+      if (riding === null) {
+        yield* choices`DELETE FROM exceptions WHERE thread_id = ${threadId}`;
+        return;
+      }
+      yield* choices`
+        INSERT INTO exceptions (thread_id, riding) VALUES (${threadId}, ${riding ? 1 : 0})
+        ON CONFLICT (thread_id) DO UPDATE SET riding = excluded.riding
+      `;
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("let-it-ride.exception-failed", { cause }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new LetItRideError({ reason: "failed", detail: "Couldn't save this choice." }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  return LetItRide.of({ ask, record, exceptions, setException });
 });
 
 export const layer = Layer.effect(LetItRide, make);

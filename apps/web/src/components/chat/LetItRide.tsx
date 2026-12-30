@@ -1,16 +1,15 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   LET_IT_RIDE_COUNTDOWN_SECONDS,
   LET_IT_RIDE_MAX_SENDS,
-  letItRideStop,
+  type LetItRideControlInput,
+  type LetItRideStatus,
   type LetItRideStop,
-} from "@t3tools/client-runtime/state/let-it-ride";
-import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+} from "@t3tools/contracts/letItRide";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon, FastForwardIcon, HandIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { create } from "zustand";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
@@ -22,132 +21,79 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
-interface Ride {
-  /** Suggestions sent since the last message the person sent. */
-  readonly sent: number;
-  /** The run whose suggestion the person took over from the countdown. */
-  readonly heldRunId: RunId | null;
-}
+const WAITING: LetItRideStatus = { kind: "waiting" };
 
-// Kept in memory only: a reload ends every ride.
-const useRides = create<Readonly<Record<string, Ride>>>(() => ({}));
-const updateRide = (threadKey: string, change: Partial<Ride>) =>
-  useRides.setState((rides) => {
-    const ride = rides[threadKey];
-    return ride === undefined ? rides : { [threadKey]: { ...ride, ...change } };
-  });
-
-type RideStatus =
-  | { readonly kind: "waiting" | "asking" | "counting" }
-  | { readonly kind: "stopped"; readonly stop: LetItRideStop }
-  | { readonly kind: "failed"; readonly detail: string };
-
+/** The server rides, open window or not. This shows what it is doing and passes on the clicks. */
 export function useLetItRide(input: {
   readonly threadRef: ScopedThreadRef;
   readonly runId: RunId | null;
   readonly suggestion: string | null;
-  readonly draftHasContent: boolean;
+  /** The person is writing or dictating an answer, or dismissed the suggestion. */
+  readonly takenOver: boolean;
 }) {
   const [settingUp, setSettingUp] = useState(false);
-  const { threadRef, runId, suggestion, draftHasContent } = input;
-  const threadKey = scopedThreadKey(threadRef);
+  const { runId, suggestion, takenOver } = input;
+  const { environmentId, threadId } = input.threadRef;
   const recordChoice = useAtomCommand(decisionModelEnvironment.recordChoice, {
     label: "record suggested prompt choice",
     reportFailure: false,
   });
-  const ride = useRides((rides) => rides[threadKey]);
-  const open =
-    ride !== undefined &&
-    runId !== null &&
-    suggestion !== null &&
-    !draftHasContent &&
-    ride.heldRunId !== runId;
-  const verdict = useEnvironmentQuery(
-    open && ride.sent < LET_IT_RIDE_MAX_SENDS
-      ? decisionModelEnvironment.letItRide({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, runId, suggestion },
-        })
-      : null,
-  );
+  const sendControl = useAtomCommand(decisionModelEnvironment.controlLetItRide, {
+    label: "let it ride",
+  });
+  const control = useStableCallback((action: LetItRideControlInput["action"]) => {
+    void sendControl({ environmentId, input: { threadId, action } });
+  });
 
   // Null on servers without a decision model, which offer no ride.
   const model = useEnvironmentQuery(
-    suggestion !== null || settingUp
-      ? decisionModelEnvironment.status({ environmentId: threadRef.environmentId, input: {} })
-      : null,
+    decisionModelEnvironment.status({ environmentId, input: {} }),
   ).data;
+  const ride = useEnvironmentQuery(
+    model === null
+      ? null
+      : decisionModelEnvironment.letItRide({ environmentId, input: { threadId } }),
+  ).data;
+  const riding = ride?.riding === true;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing, Tab, dictation, stash and other windows all fill the draft, and any of them takes this turn over
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- typing, Tab, dictation, stash and other windows all fill the draft, and any of them takes this turn over from the server
   useEffect(() => {
-    if (draftHasContent && runId !== null) updateRide(threadKey, { heldRunId: runId });
-  }, [draftHasContent, runId, threadKey]);
-
-  const readStatus = (): RideStatus => {
-    if (!open) return { kind: "waiting" };
-    if (ride.sent >= LET_IT_RIDE_MAX_SENDS) return { kind: "stopped", stop: "limit" };
-    if (verdict.error !== null) return { kind: "failed", detail: verdict.error };
-    if (verdict.data === null) return { kind: "asking" };
-    const stop = letItRideStop(verdict.data);
-    return stop === null ? { kind: "counting" } : { kind: "stopped", stop };
-  };
-
-  const start = () =>
-    useRides.setState({
-      [threadKey]: { sent: 0, heldRunId: null } satisfies Ride,
-    });
+    if (riding && takenOver && runId !== null) control("hold");
+  }, [riding, takenOver, runId, control]);
 
   return {
-    riding: ride !== undefined,
+    riding,
     sent: ride?.sent ?? 0,
-    status: readStatus(),
-    offered: ride === undefined && model !== null,
-    begin: () => (model?.connection ? start() : setSettingUp(true)),
-    retry: verdict.refresh,
+    status: riding && !takenOver ? ride.status : WAITING,
+    offered: ride !== null && !riding,
+    begin: () => (model?.connection ? control("start") : setSettingUp(true)),
+    end: () => control("stop"),
+    retry: () => control("retry"),
+    sendNow: () => control("send"),
     setup: settingUp ? (
       <DecisionModelDialog
-        environmentId={threadRef.environmentId}
+        environmentId={environmentId}
         connection={model?.connection ?? null}
-        onSaved={start}
+        onSaved={() => control("start")}
         close={() => setSettingUp(false)}
       />
     ) : null,
-    end: () =>
-      useRides.setState(
-        (rides) => Object.fromEntries(Object.entries(rides).filter(([key]) => key !== threadKey)),
-        true,
-      ),
-    hold: () => updateRide(threadKey, { heldRunId: runId }),
-    onSent: (text: string, auto: boolean) => {
-      if (model?.connection && runId !== null && suggestion !== null && text.trim() !== "") {
-        void recordChoice({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, runId, suggestion, auto },
-        });
-      }
-      if (ride === undefined) return;
-      // Holding the answered run keeps its suggestion from being asked about again.
-      updateRide(threadKey, {
-        sent: auto ? ride.sent + 1 : 0,
-        heldRunId: runId,
-      });
+    onSent: (text: string) => {
+      if (!model?.connection || runId === null || suggestion === null || text.trim() === "") return;
+      void recordChoice({ environmentId, input: { threadId, runId, suggestion } });
     },
   };
 }
 
 /** Takes the send button's place beside a suggestion in an empty composer, so nothing sends unseen. */
-export function LetItRideSendButton({ onSend }: { readonly onSend: () => void }) {
+export function LetItRideSendButton({
+  seconds,
+  onSend,
+}: {
+  readonly seconds: number;
+  readonly onSend: () => void;
+}) {
   const gt = useGT();
-  const [seconds, setSeconds] = useState(LET_IT_RIDE_COUNTDOWN_SECONDS);
-  const send = useStableCallback(onSend);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs the countdown timer
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (seconds > 1) setSeconds(seconds - 1);
-      else send();
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [seconds, send]);
   return (
     <SharedTooltipTrigger
       render={
@@ -156,7 +102,7 @@ export function LetItRideSendButton({ onSend }: { readonly onSend: () => void })
           aria-label={gt`Send suggested prompt now`}
           className="relative isolate flex h-9 shrink-0 cursor-pointer items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-message-action ps-3.5 pe-2.5 font-medium text-message-action-foreground text-sm tabular-nums shadow-message-action/24 shadow-xs outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-8"
           onPointerDown={(event) => event.preventDefault()}
-          onClick={send}
+          onClick={onSend}
         />
       }
       label={gt`Send now`}
@@ -233,7 +179,7 @@ const STOP_TITLES = {
 
 /** The composer stays quiet through a ride; only a pause gets a notice. */
 export function letItRideBannerItem(
-  { status, retry }: { readonly status: RideStatus; readonly retry: () => void },
+  { status, retry }: { readonly status: LetItRideStatus; readonly retry: () => void },
   resolve: MessageResolver,
 ): ComposerBannerStackItem | null {
   if (status.kind !== "stopped" && status.kind !== "failed") return null;

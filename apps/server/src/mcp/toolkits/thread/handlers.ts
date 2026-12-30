@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
+import * as Rides from "../../../decision/Rides.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -77,6 +78,19 @@ const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
   if (index === null) return undefined;
   const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
   return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
+});
+
+const threadConfiguration = Effect.fn("mcp.threadConfiguration")(function* (
+  thread: OrchestrationV2ThreadProjection["thread"],
+) {
+  const rides = yield* Effect.serviceOption(Rides.Rides);
+  return {
+    threadId: thread.id,
+    modelSelection: thread.modelSelection,
+    runtimeMode: thread.runtimeMode,
+    interactionMode: thread.interactionMode,
+    ...(Option.isSome(rides) ? { letItRide: yield* rides.value.isRiding(thread.id) } : {}),
+  };
 });
 
 const decodeQuotedQuestionId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
@@ -299,27 +313,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) => input.modelSelection === undefined && input.letItRide === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
           projection: { thread },
         } = yield* readThread(input.threadId);
-        return {
-          threadId: thread.id,
-          modelSelection: thread.modelSelection,
-          runtimeMode: thread.runtimeMode,
-          interactionMode: thread.interactionMode,
-        };
+        return yield* threadConfiguration(thread);
       }),
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,
           projection: { thread },
         } = yield* readThread(input.threadId);
+        if (input.letItRide !== undefined) {
+          const rides = Option.getOrNull(yield* Effect.serviceOption(Rides.Rides));
+          if (rides === null) return yield* unavailable();
+          yield* rides.setRiding(thread.id, input.letItRide).pipe(Effect.mapError(unavailable));
+          if (input.modelSelection === undefined) return yield* threadConfiguration(thread);
+        }
+        const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
