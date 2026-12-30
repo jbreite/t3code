@@ -5,14 +5,8 @@ import {
   letItRideStop,
   type LetItRideStop,
 } from "@t3tools/client-runtime/state/let-it-ride";
-import type { EnvironmentId, ProjectId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  LET_IT_RIDE_MAX_DECISION_CHARS,
-  LET_IT_RIDE_MAX_DECISIONS,
-  LetItRideDecision,
-} from "@t3tools/contracts/letItRide";
-import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon, FastForwardIcon, HandIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -22,45 +16,17 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
 import { decisionModelEnvironment } from "../../state/decisionModel";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { DecisionModelDialog } from "../settings/DecisionModelDialog";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
-
-const decodeDecisions = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(LetItRideDecision)),
-);
-
-// Per project, so one project's messages never go out with another's.
-const decisionsKey = (environmentId: EnvironmentId, projectId: ProjectId | null) =>
-  `t3code:let-it-ride-decisions:v1:${environmentId}:${projectId ?? ""}`;
-
-/** What was sent against earlier suggestions on this device, for the decision model to learn from. */
-function readDecisions(storageKey: string): ReadonlyArray<LetItRideDecision> {
-  try {
-    return decodeDecisions(window.localStorage.getItem(storageKey) ?? "[]");
-  } catch {
-    return [];
-  }
-}
-
-function rememberDecision(storageKey: string, decision: LetItRideDecision) {
-  try {
-    window.localStorage.setItem(
-      storageKey,
-      JSON.stringify([...readDecisions(storageKey), decision].slice(-LET_IT_RIDE_MAX_DECISIONS)),
-    );
-  } catch {
-    // Storage can be full or blocked; the ride works without a record.
-  }
-}
 
 interface Ride {
   /** Suggestions sent since the last message the person sent. */
   readonly sent: number;
   /** The run whose suggestion the person took over from the countdown. */
   readonly heldRunId: RunId | null;
-  readonly decisions: ReadonlyArray<LetItRideDecision>;
 }
 
 // Kept in memory only: a reload ends every ride.
@@ -78,15 +44,17 @@ type RideStatus =
 
 export function useLetItRide(input: {
   readonly threadRef: ScopedThreadRef;
-  readonly projectId: ProjectId | null;
   readonly runId: RunId | null;
   readonly suggestion: string | null;
   readonly draftHasContent: boolean;
 }) {
   const [settingUp, setSettingUp] = useState(false);
-  const { threadRef, projectId, runId, suggestion, draftHasContent } = input;
-  const storageKey = decisionsKey(threadRef.environmentId, projectId);
+  const { threadRef, runId, suggestion, draftHasContent } = input;
   const threadKey = scopedThreadKey(threadRef);
+  const recordChoice = useAtomCommand(decisionModelEnvironment.recordChoice, {
+    label: "record suggested prompt choice",
+    reportFailure: false,
+  });
   const ride = useRides((rides) => rides[threadKey]);
   const open =
     ride !== undefined &&
@@ -98,7 +66,7 @@ export function useLetItRide(input: {
     open && ride.sent < LET_IT_RIDE_MAX_SENDS
       ? decisionModelEnvironment.letItRide({
           environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, runId, suggestion, decisions: ride.decisions },
+          input: { threadId: threadRef.threadId, runId, suggestion },
         })
       : null,
   );
@@ -126,11 +94,7 @@ export function useLetItRide(input: {
 
   const start = () =>
     useRides.setState({
-      [threadKey]: {
-        sent: 0,
-        heldRunId: null,
-        decisions: readDecisions(storageKey),
-      } satisfies Ride,
+      [threadKey]: { sent: 0, heldRunId: null } satisfies Ride,
     });
 
   return {
@@ -155,19 +119,17 @@ export function useLetItRide(input: {
       ),
     hold: () => updateRide(threadKey, { heldRunId: runId }),
     onSent: (text: string, auto: boolean) => {
-      if (ride === undefined) return;
-      if (suggestion !== null && text.trim() !== "") {
-        rememberDecision(storageKey, {
-          suggestion: suggestion.slice(0, LET_IT_RIDE_MAX_DECISION_CHARS),
-          sent: text.slice(0, LET_IT_RIDE_MAX_DECISION_CHARS),
-          auto,
+      if (model?.connection && runId !== null && suggestion !== null && text.trim() !== "") {
+        void recordChoice({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, runId, suggestion, auto },
         });
       }
+      if (ride === undefined) return;
       // Holding the answered run keeps its suggestion from being asked about again.
       updateRide(threadKey, {
         sent: auto ? ride.sent + 1 : 0,
         heldRunId: runId,
-        decisions: readDecisions(storageKey),
       });
     },
   };

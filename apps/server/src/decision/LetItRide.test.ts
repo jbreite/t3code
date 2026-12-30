@@ -5,6 +5,7 @@ import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -40,7 +41,13 @@ const gateway = Layer.succeed(
   ),
 );
 const model = DecisionModel.layerWithClient.pipe(Layer.provide(Layer.merge(secrets, gateway)));
-const layer = it.layer(LetItRide.layer.pipe(Layer.provideMerge(Layer.merge(database, model))));
+const layer = it.layer(
+  LetItRide.layer.pipe(
+    Layer.provideMerge(Layer.merge(database, model)),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-let-it-ride-" })),
+    Layer.provideMerge(NodeServices.layer),
+  ),
+);
 
 const addThread = (threadId: string, projectId: string) =>
   Effect.gen(function* () {
@@ -108,8 +115,17 @@ layer("LetItRide", (it) => {
             threadId: ThreadId.make("here"),
             runId: RunId.make(`here-${run}`),
             suggestion: "Commit it",
-            decisions: [],
           });
+
+        const record = (threadId: string, run: number, suggestion: string, auto: boolean) =>
+          ride.record({
+            threadId: ThreadId.make(threadId),
+            runId: RunId.make(`${threadId}-${run}`),
+            suggestion,
+            auto,
+          });
+        yield* record("here", 2, "Show me first", false);
+        yield* record("elsewhere", 1, "OTHER PROJECT", false);
 
         yield* ask(3);
         assert.lengthOf(states, 3);
@@ -120,10 +136,39 @@ layer("LetItRide", (it) => {
         assert.deepEqual(told.past_replies, [
           { agent_said: "Built it. Should I commit?", person_replied: "Commit it" },
         ]);
+        assert.deepEqual(told.past_suggestions, [
+          { suggested: "Show me first", person_sent: "Commit it" },
+        ]);
 
         const error = yield* Effect.flip(ask(4));
         assert.strictEqual(error.reason, "failed");
         assert.lengthOf(states, 3);
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE orchestration_v2_projection_threads SET deleted_at = '2026-01-02'
+          WHERE thread_id = 'elsewhere'
+        `;
+        yield* record("here", 3, "Commit it", true);
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const path = yield* Path.Path;
+        const kept = yield* Effect.gen(function* () {
+          const choices = yield* SqlClient.SqlClient;
+          return yield* choices`
+            SELECT run_id, sent_by, verdict IS NOT NULL AS judged FROM choices ORDER BY run_id
+          `;
+        }).pipe(
+          Effect.provide(
+            NodeSqliteClient.layer({
+              filename: path.join(stateDir, "let-it-ride.sqlite"),
+              readonly: true,
+            }),
+          ),
+        );
+        assert.deepEqual(kept, [
+          { run_id: "here-2", sent_by: "person", judged: 0 },
+          { run_id: "here-3", sent_by: "ride", judged: 1 },
+        ]);
       }),
   );
 });

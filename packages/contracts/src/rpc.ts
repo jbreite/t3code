@@ -462,7 +462,12 @@ import {
   TextGeneratorError,
 } from "./settings.ts";
 import { DecisionModelError, DecisionModelStatus, SetDecisionModelInput } from "./decisionModel.ts";
-import { LetItRideAskInput, LetItRideError, LetItRideVerdict } from "./letItRide.ts";
+import {
+  LetItRideAskInput,
+  LetItRideError,
+  LetItRideRecordInput,
+  LetItRideVerdict,
+} from "./letItRide.ts";
 import {
   WorkflowAnswerInput,
   WorkflowRequestError,
@@ -706,6 +711,7 @@ export const WS_METHODS = {
   serverReportClientError: "server.reportClientError",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverAskLetItRide: "server.askLetItRide",
+  serverRecordLetItRide: "server.recordLetItRide",
   serverGetDecisionModel: "server.getDecisionModel",
   serverSetDecisionModel: "server.setDecisionModel",
   serverPrepareTriage: "server.prepareTriage",
@@ -1364,6 +1370,11 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
 const WsServerAskLetItRideRpc = Rpc.make(WS_METHODS.serverAskLetItRide, {
   payload: LetItRideAskInput,
   success: LetItRideVerdict,
+  error: Schema.Union([LetItRideError, EnvironmentAuthorizationError]),
+});
+
+const WsServerRecordLetItRideRpc = Rpc.make(WS_METHODS.serverRecordLetItRide, {
+  payload: LetItRideRecordInput,
   error: Schema.Union([LetItRideError, EnvironmentAuthorizationError]),
 });
 
@@ -2907,6 +2918,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReportClientErrorRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerAskLetItRideRpc,
+  WsServerRecordLetItRideRpc,
   WsServerGetDecisionModelRpc,
   WsServerSetDecisionModelRpc,
   WsServerPrepareTriageRpc,

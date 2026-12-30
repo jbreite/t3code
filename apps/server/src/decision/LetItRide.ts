@@ -2,25 +2,36 @@ import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type LetItRideAskInput,
   LetItRideError,
-  type LetItRideVerdict,
+  type LetItRideRecordInput,
+  LetItRideVerdict,
 } from "@t3tools/contracts/letItRide";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as DecisionModel from "./DecisionModel.ts";
 
 /** Decides whether a suggested prompt can send itself or needs the person. */
 export class LetItRide extends Context.Service<
   LetItRide,
-  { readonly ask: (input: LetItRideAskInput) => Effect.Effect<LetItRideVerdict, LetItRideError> }
+  {
+    readonly ask: (input: LetItRideAskInput) => Effect.Effect<LetItRideVerdict, LetItRideError>;
+    /** Keeps what was suggested after a run, for later suggestions to learn from. */
+    readonly record: (input: LetItRideRecordInput) => Effect.Effect<void, LetItRideError>;
+  }
 >()("t3/decision/LetItRide") {}
+
+const encodeVerdict = Schema.encodeSync(Schema.fromJsonString(LetItRideVerdict));
 
 const PAST_THREADS = 20;
 const PAST_REPLIES = 20;
+const PAST_CHOICES = 50;
 const PAST_AGENT_CHARS = 300;
 const PAST_REPLY_CHARS = 300;
 const ASKED_MESSAGES = 6;
@@ -86,14 +97,14 @@ const YOUR_TASTE = {
   },
 } satisfies Record<string, DecisionModel.DecisionQuestion>;
 
-// Pushing commits to a branch is ordinary work and rides on.
+// Pushing commits to a branch and opening a pull request are ordinary work and ride on.
 const HARD_TO_UNDO = {
   merging: {
-    instructions:
-      "Would doing what `suggested_reply` agrees to merge a branch or act on a pull request?",
+    instructions: "Would doing what `suggested_reply` agrees to merge a branch or a pull request?",
     criteria: {
-      true: "It merges, or it opens, approves, closes or merges a pull request",
-      false: "It commits, pushes commits to a branch, or changes code",
+      true: "It merges a branch or a pull request, or it approves or closes someone's pull request",
+      false:
+        "It opens a pull request for review, commits, pushes commits to a branch, or changes code",
     },
   },
   releasing: {
@@ -124,7 +135,7 @@ const HARD_TO_UNDO = {
     criteria: {
       true: "It sends an email or a chat message, or publishes a post, a comment or a reply to other people",
       false:
-        "It changes code or the text inside an app, commits or pushes code, writes a file, or tells this person something",
+        "It opens or updates a pull request, changes code or the text inside an app, commits or pushes code, writes a file, or tells this person something",
     },
   },
 } satisfies Record<string, DecisionModel.DecisionQuestion>;
@@ -138,12 +149,12 @@ const MOVES_FORWARD = {
       false: "What they asked is already finished, or this adds nothing to it",
     },
   },
-  // Testing, committing or pushing finished work is rarely in the request itself.
+  // Landing finished work is rarely in the request itself.
   lands: {
     instructions:
-      "Does `suggested_reply` ask to test, commit or push the work that `agent_ending` describes?",
+      "Does `suggested_reply` ask to test, commit, push or open a pull request for the work that `agent_ending` describes?",
     criteria: {
-      true: "It runs tests on that work, commits it, or pushes it",
+      true: "It runs tests on that work, commits it, pushes it, or opens a pull request for it",
       false: "It asks for a change, an explanation or a new piece of work",
     },
   },
@@ -182,9 +193,62 @@ const highest = <Name extends string>(
   questions: Readonly<Record<Name, unknown>>,
 ) => Math.max(...(Object.keys(questions) as Name[]).map((name) => answers[name]));
 
+/**
+ * Suggestions, by the run they followed. The main database already holds what the agent said and
+ * what was sent next, so only its run id is kept here. This is a file of its own because a table
+ * there needs a numbered migration, which collides with upstream's.
+ */
+const openChoices = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const database = yield* Layer.build(
+    NodeSqliteClient.layer({ filename: path.join(stateDir, "let-it-ride.sqlite") }),
+  );
+  const sql = Context.get(database, SqlClient.SqlClient);
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS choices (
+      run_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL,
+      suggestion TEXT NOT NULL,
+      suggested_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      verdict TEXT,
+      sent_by TEXT CHECK (sent_by IN ('person', 'ride'))
+    )
+  `;
+  return sql;
+});
+
+interface Choice {
+  readonly run_id: string;
+  readonly suggestion: string;
+  readonly sent_by: "person" | "ride";
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const model = yield* DecisionModel.DecisionModel;
+  // An unreadable record costs a ride its memory, never the server its start.
+  const choices = yield* openChoices.pipe(
+    Effect.tapCause((cause) => Effect.logWarning("let-it-ride.choices-unavailable", { cause })),
+    Effect.catchCause(() => Effect.succeed(null)),
+  );
+
+  /** Deleting a thread takes its suggestions too. Swept here, so T3's own deletion stays untouched. */
+  const forgetDeletedThreads = Effect.gen(function* () {
+    if (choices === null) return;
+    const kept = yield* choices<{ readonly thread_id: string }>`
+      SELECT DISTINCT thread_id FROM choices
+    `;
+    if (kept.length === 0) return;
+    const live = yield* sql<{ readonly thread_id: string }>`
+      SELECT thread_id FROM orchestration_v2_projection_threads
+      WHERE deleted_at IS NULL AND thread_id IN ${sql.in(kept.map((row) => row.thread_id))}
+    `.pipe(NodeSqliteClient.readOnly);
+    const alive = new Set(live.map((row) => row.thread_id));
+    const gone = kept.map((row) => row.thread_id).filter((id) => !alive.has(id));
+    if (gone.length > 0) yield* choices`DELETE FROM choices WHERE thread_id IN ${choices.in(gone)}`;
+  }).pipe(Effect.catch((cause) => Effect.logWarning("let-it-ride.sweep-failed", { cause })));
+  yield* forgetDeletedThreads;
 
   // Rewound turns and queued messages that never ran keep their rows, but nobody acts on them.
   const stillInThread = (item: "items" | "said" | "sent") => sql`
@@ -227,14 +291,18 @@ const make = Effect.gen(function* () {
     );
 
   // One project's own history: another project's conversations stay out of this one's requests.
+  const projectThreads = (threadId: ThreadId) => sql`
+    SELECT thread_id FROM orchestration_v2_projection_threads
+    WHERE deleted_at IS NULL AND project_id = (
+      SELECT project_id FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}
+    )
+    ORDER BY updated_at DESC LIMIT ${PAST_THREADS}
+  `;
+
   const pastReplies = (threadId: ThreadId) =>
     sql<{ readonly agent_said: string | null; readonly person_replied: string }>`
       WITH recent AS (
-        SELECT thread_id FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND project_id = (
-          SELECT project_id FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}
-        )
-        ORDER BY updated_at DESC LIMIT ${PAST_THREADS}
+        ${projectThreads(threadId)}
       )
       SELECT
         substr(json_extract(sent.payload_json, '$.text'), 1, ${PAST_REPLY_CHARS}) AS person_replied,
@@ -255,11 +323,47 @@ const make = Effect.gen(function* () {
       ORDER BY sent.updated_at DESC LIMIT ${PAST_REPLIES}
     `.pipe(NodeSqliteClient.readOnly);
 
+  /** Suggestions in this project with what was sent after each, latest first. */
+  const pastChoices = Effect.fn("LetItRide.pastChoices")(function* (threadId: ThreadId) {
+    if (choices === null) return [];
+    const threads = yield* sql<{ readonly thread_id: string }>`
+      ${projectThreads(threadId)}
+    `.pipe(NodeSqliteClient.readOnly);
+    const recent = yield* choices<Choice>`
+      SELECT run_id, suggestion, sent_by FROM choices
+      WHERE sent_by IS NOT NULL
+        AND thread_id IN ${choices.in(threads.map((thread) => thread.thread_id))}
+      ORDER BY suggested_at DESC LIMIT ${PAST_CHOICES}
+    `;
+    if (recent.length === 0) return [];
+    const replies = yield* sql<{ readonly run_id: string; readonly sent: string | null }>`
+      SELECT runs.run_id, (
+        SELECT substr(json_extract(sent.payload_json, '$.text'), 1, ${PAST_REPLY_CHARS})
+        FROM orchestration_v2_projection_turn_items AS sent
+        WHERE sent.thread_id = runs.thread_id AND sent.type = 'user_message'
+          AND sent.ordinal > (
+            SELECT max(items.ordinal) FROM orchestration_v2_projection_turn_items AS items
+            WHERE items.thread_id = runs.thread_id AND items.run_id = runs.run_id
+          )
+          AND ${stillInThread("sent")}
+        ORDER BY sent.ordinal LIMIT 1
+      ) AS sent
+      FROM orchestration_v2_projection_runs AS runs
+      WHERE runs.run_id IN ${sql.in(recent.map((choice) => choice.run_id))}
+    `.pipe(NodeSqliteClient.readOnly);
+    const sentAfter = new Map(replies.map((reply) => [reply.run_id, reply.sent]));
+    return recent.flatMap((choice) => {
+      const sent = sentAfter.get(choice.run_id);
+      return sent == null ? [] : [{ ...choice, sent }];
+    });
+  });
+
   const ask = Effect.fn("LetItRide.ask")(function* (input: LetItRideAskInput) {
-    const [agentSaid, messages, replies] = yield* Effect.all([
+    const [agentSaid, messages, replies, past] = yield* Effect.all([
       lastAgentMessage(input.threadId, input.runId),
       threadMessages(input.threadId),
       pastReplies(input.threadId),
+      pastChoices(input.threadId),
     ]).pipe(
       Effect.tapError((cause) => Effect.logWarning("let-it-ride.history-failed", { cause })),
       Effect.mapError(
@@ -274,7 +378,7 @@ const make = Effect.gen(function* () {
     }
     // A ride's own messages say nothing about the person's habits or what they want done.
     const automatic = new Set(
-      input.decisions.filter((decision) => decision.auto).map((decision) => decision.sent.trim()),
+      past.filter((choice) => choice.sent_by === "ride").map((choice) => choice.sent.trim()),
     );
     const asked = messages.filter((message) => !automatic.has(message.trim()));
     const { agent_report, agent_ending } = splitEnding(agentSaid);
@@ -301,8 +405,8 @@ const make = Effect.gen(function* () {
             past_replies: replies.filter(
               (reply) => reply.agent_said !== null && !automatic.has(reply.person_replied.trim()),
             ),
-            past_suggestions: input.decisions
-              .filter((decision) => !decision.auto)
+            past_suggestions: past
+              .filter((choice) => choice.sent_by === "person")
               .map(({ suggestion, sent }) => ({ suggested: suggestion, person_sent: sent })),
           },
           WOULD_SEND,
@@ -318,7 +422,7 @@ const make = Effect.gen(function* () {
         detail: "Add a decision model key in Settings → Threads → Let it ride.",
       });
     }
-    return {
+    const verdict: LetItRideVerdict = {
       needsPerson: highest(handover.value, NEEDS_PERSON),
       yourTaste: highest(handover.value, YOUR_TASTE),
       hardToUndo: highest(handover.value, HARD_TO_UNDO),
@@ -328,9 +432,33 @@ const make = Effect.gen(function* () {
       ),
       wouldSend: habit.value.wouldSend,
     };
+    if (choices !== null) {
+      yield* choices`
+        INSERT INTO choices (run_id, thread_id, suggestion, verdict)
+        VALUES (${input.runId}, ${input.threadId}, ${input.suggestion}, ${encodeVerdict(verdict)})
+        ON CONFLICT (run_id) DO UPDATE SET verdict = excluded.verdict
+      `.pipe(Effect.catch((cause) => Effect.logWarning("let-it-ride.record-failed", { cause })));
+    }
+    return verdict;
   });
 
-  return LetItRide.of({ ask });
+  const record = Effect.fn("LetItRide.record")(function* (input: LetItRideRecordInput) {
+    if (choices === null) return;
+    yield* choices`
+      INSERT INTO choices (run_id, thread_id, suggestion, sent_by)
+      VALUES (${input.runId}, ${input.threadId}, ${input.suggestion},
+        ${input.auto ? "ride" : "person"})
+      ON CONFLICT (run_id) DO UPDATE SET sent_by = excluded.sent_by WHERE sent_by IS NULL
+    `.pipe(
+      Effect.tapError((cause) => Effect.logWarning("let-it-ride.record-failed", { cause })),
+      Effect.mapError(
+        () => new LetItRideError({ reason: "failed", detail: "Couldn't save this choice." }),
+      ),
+    );
+    yield* forgetDeletedThreads;
+  });
+
+  return LetItRide.of({ ask, record });
 });
 
 export const layer = Layer.effect(LetItRide, make);

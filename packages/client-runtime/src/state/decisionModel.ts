@@ -30,5 +30,9 @@ export function createDecisionModelEnvironmentAtoms<R, E>(
       staleTimeMs: Number.POSITIVE_INFINITY,
       idleTtlMs: 5 * 60_000,
     }),
+    recordChoice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:decision-model:record-choice",
+      tag: WS_METHODS.serverRecordLetItRide,
+    }),
   };
 }
